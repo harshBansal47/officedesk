@@ -7,10 +7,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, args: "--bundles nsis" }
-          - {
-              os: macos-latest,
-              args: "--target universal-apple-darwin --bundles dmg",
-            }
+          - { os: macos-latest, args: "--target universal-apple-darwin --bundles dmg" }
           - { os: ubuntu-22.04, args: "--bundles deb,appimage" }
     runs-on: ${{ matrix.os }}
     steps:
