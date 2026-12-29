@@ -1,20 +1,122 @@
 @import "tailwindcss";
-:root { --brand:#173f35; --brand-soft:#e8f0ed; --canvas:#f6f7f6; --surface:#fff; --line:#e1e6e4; --ink:#17201d; --muted:#5d6b66; --danger:#a52a2a; --radius:8px; --control:34px; --shadow:0 1px 2px #0000000f; }
-@layer base {
-  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--canvas); }
-  input, select, textarea { min-height: var(--control); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 10px; background: var(--surface); }
-  input[type=checkbox] { min-height: 0; accent-color: var(--brand); }
-  button { min-height: var(--control); padding: 0 14px; border-radius: var(--radius); background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  h2 { font-size: 20px; font-weight: 600; }
-  table { background: var(--surface); border: 1px solid var(--line); }
-  td, th { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
-  th { font-size: 12px; color: var(--muted); }
-  :focus-visible { outline: 2px solid #c88a12; outline-offset: 1px; }
+:root {
+  --brand: #173f35;
+  --brand-soft: #e8f0ed;
+  --canvas: #f6f7f6;
+  --surface: #fff;
+  --line: #e1e6e4;
+  --ink: #17201d;
+  --muted: #5d6b66;
+  --danger: #a52a2a;
+  --radius: 8px;
+  --control: 34px;
+  --shadow: 0 1px 2px #0000000f;
 }
-.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
-.nav { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; color: var(--ink); font-weight: 500; }
-.nav[aria-current] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
-td { overflow-wrap: anywhere; }
-@media print { input:not([type=checkbox]) { border: 0; } .no-print, [hidden] { display: none !important; } body { background: #fff; } main { padding: 0 !important; } .card { border: 0; box-shadow: none; padding: 0; } }
+@layer base {
+  body {
+    font:
+      14px/1.5 "Segoe UI",
+      system-ui,
+      sans-serif;
+    color: var(--ink);
+    background: var(--canvas);
+  }
+  input,
+  select,
+  textarea {
+    min-height: var(--control);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    background: var(--surface);
+  }
+  input[type="checkbox"] {
+    min-height: 0;
+    accent-color: var(--brand);
+  }
+  button {
+    min-height: var(--control);
+    padding: 0 14px;
+    border-radius: var(--radius);
+    background: var(--brand);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  h2 {
+    font-size: 20px;
+    font-weight: 600;
+  }
+  table {
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  td,
+  th {
+    text-align: left;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  th {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  :focus-visible {
+    outline: 2px solid #c88a12;
+    outline-offset: 1px;
+  }
+}
+.ghost {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+.nav[aria-current] {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+td {
+  overflow-wrap: anywhere;
+}
+@media print {
+  input:not([type="checkbox"]) {
+    border: 0;
+  }
+  .no-print,
+  [hidden] {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .card {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}
