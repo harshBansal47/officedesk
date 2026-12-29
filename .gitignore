@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+# Generated from app-icon.svg
+src-tauri/icons/
+
+# Business data and backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Secrets and signing keys
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Logs, editor and system files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
