@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Drawer, Empty, PageHead } from "./ui";
+import { customerName, Drawer, Empty, PageHead } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -10,7 +10,7 @@ type Props = {
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
   start: (tab: "Invoices" | "Jobs", cust: string) => void;
 };
-const FIELDS = ["name", "phone", "email", "address"] as const;
+const FIELDS = ["name", "company", "phone", "email", "address"] as const;
 
 export default function Customers({
   customers,
@@ -21,12 +21,13 @@ export default function Customers({
 }: Props) {
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
   const [form, setForm] = useState<Row | null>(null);
   const [dirty, setDirty] = useState(false);
   const c = customers.find((x) => x.id === openId);
   const unique = c && customers.filter((x) => x.name === c.name).length === 1;
   const related = (rows: Row[]) =>
-    unique ? rows.filter((r) => r.customer.split("\n")[0] === c.name) : [];
+    unique ? rows.filter((r) => customerName(r.customer) === c.name) : [];
   const edit = (row: Row) => {
     setDirty(false);
     setForm(row);
@@ -40,11 +41,11 @@ export default function Customers({
         "query",
         form!.id
           ? {
-              sql: "UPDATE customers SET name=?,phone=?,email=?,address=? WHERE id=?",
+              sql: "UPDATE customers SET name=?,company=?,phone=?,email=?,address=? WHERE id=?",
               params: [...values, form!.id],
             }
           : {
-              sql: "INSERT INTO customers(name,phone,email,address) VALUES(?,?,?,?)",
+              sql: "INSERT INTO customers(name,company,phone,email,address) VALUES(?,?,?,?,?)",
               params: values,
             },
       );
@@ -52,10 +53,13 @@ export default function Customers({
     if (ok) setForm(null);
   };
   const shown = customers.filter((x) =>
-    `${x.name} ${x.phone} ${x.email}`
+    `${x.name} ${x.company} ${x.phone} ${x.email} ${x.address}`
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
+  const pageSize = 50;
+  const pageCount = Math.ceil(shown.length / pageSize);
+  const pageRows = shown.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
     <>
@@ -79,7 +83,7 @@ export default function Customers({
             </button>
           </PageHead>
           <div className="card mb-3">
-            {[c.phone, c.email, c.address].filter(Boolean).join(" · ") ||
+            {[c.company, c.phone, c.email, c.address].filter(Boolean).join(" · ") ||
               "No contact details yet."}
           </div>
           <div className="card">
@@ -116,24 +120,30 @@ export default function Customers({
             className="mb-3 w-64"
             placeholder="Search customers"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(0); }}
           />
-          {shown.length ? (
+          <p className="mb-2 text-sm text-(--muted)">
+            {shown.length ? `Showing ${page * pageSize + 1}–${Math.min((page + 1) * pageSize, shown.length)} of ${shown.length} customers` : `${customers.length} customers total`}
+          </p>
+          {pageRows.length ? (
+            <div className="overflow-x-auto rounded-(--radius)">
             <table className="w-full">
+              <thead><tr><th>Customer</th><th>Phone</th><th>Email</th><th>Address</th><th /></tr></thead>
               <tbody>
-                {shown.map((x) => (
+                {pageRows.map((x) => (
                   <tr key={x.id}>
                     <td>
-                      <button className="ghost" onClick={() => setOpenId(x.id)}>
-                        {x.name}
-                      </button>
+                      <button className="ghost" onClick={() => setOpenId(x.id)}>{x.name}</button>
                     </td>
                     <td>{x.phone}</td>
                     <td>{x.email}</td>
+                    <td>{x.address}</td>
+                    <td><button className="ghost" onClick={() => start("Jobs", String(x.id))}>New job</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <Empty>
               {customers.length
@@ -141,6 +151,11 @@ export default function Customers({
                 : "No customers yet. Choose New customer to add one."}
             </Empty>
           )}
+          {pageCount > 1 && <div className="mt-3 flex items-center justify-end gap-2">
+            <button className="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+            <span className="text-sm text-(--muted)">Page {page + 1} of {pageCount}</span>
+            <button className="ghost" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>Next</button>
+          </div>}
         </>
       )}
       {form && (
@@ -152,7 +167,7 @@ export default function Customers({
         >
           {FIELDS.map((f) => (
             <label key={f} className="capitalize">
-              {f}
+                {f === "company" ? "Company" : f}
               <input
                 className="block w-full"
                 required={f === "name"}

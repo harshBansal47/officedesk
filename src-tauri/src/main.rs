@@ -28,12 +28,75 @@ CREATE UNIQUE INDEX invoice_job ON invoices(job_id);
 PRAGMA user_version = 2;
 COMMIT;";
 
+const V3: &str = "
+BEGIN;
+ALTER TABLE business ADD COLUMN website TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN tax_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN owner_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN tax_name TEXT NOT NULL DEFAULT 'Tax';
+ALTER TABLE business ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';
+ALTER TABLE business ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';
+ALTER TABLE business ADD COLUMN payment_instructions TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN terms TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN logo_data TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN signature_data TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN due_date TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN payment_terms TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN tax_name TEXT NOT NULL DEFAULT 'Tax';
+ALTER TABLE invoices ADD COLUMN tax_rate REAL NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN discount INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN extra_charge INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN extra_charge_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';
+ALTER TABLE invoices ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';
+ALTER TABLE invoices ADD COLUMN payment_instructions TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN terms TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN show_signature INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 3;
+COMMIT;";
+
+const V4: &str = "
+BEGIN;
+ALTER TABLE business ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN email TEXT NOT NULL DEFAULT '';
+ALTER TABLE business ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN company TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 4;
+COMMIT;";
+
+const V5: &str = "
+BEGIN;
+ALTER TABLE services ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE services ADD COLUMN materials TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN status TEXT NOT NULL DEFAULT 'Created';
+ALTER TABLE jobs ADD COLUMN scheduled_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN assigned_technician TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN actual_started_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN completed_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN work_performed TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN observations TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN materials_used TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN additional_work TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN recommendations TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN show_owner_signature INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE jobs ADD COLUMN technician_signature TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN customer_signature TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN customer_signature_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN customer_signed_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN customer_approved INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE job_photos(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, label TEXT NOT NULL DEFAULT 'Before', image_data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+PRAGMA user_version = 5;
+COMMIT;";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 2 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > 4 { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
+    if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
+    if version(c)? == 3 { c.execute_batch(V4).map_err(s)?; }
+    if version(c)? == 4 { c.execute_batch(V5).map_err(s)?; }
     Ok(())
 }
 
@@ -78,8 +141,24 @@ fn validate(path: &str) -> R<()> {
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(s)?;
     let check: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(s)?;
     let v = version(&c)?;
-    if v == 2 {
+    if v >= 2 {
         for sql in ["SELECT checklist FROM services", "SELECT job_id FROM invoices", "SELECT id,date,customer,items FROM jobs"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
+    if v >= 3 {
+        for sql in ["SELECT website,tax_id,owner_name,tax_name,currency,locale,payment_instructions,terms,logo_data,signature_data FROM business",
+            "SELECT due_date,payment_terms,tax_name,tax_rate,discount,extra_charge,extra_charge_label,currency,locale,payment_instructions,terms,show_signature FROM invoices"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
+    if v >= 4 {
+        for sql in ["SELECT address,email,phone FROM business", "SELECT company FROM customers"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
+    if v >= 5 {
+        for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
         }
     }
@@ -87,7 +166,7 @@ fn validate(path: &str) -> R<()> {
         "SELECT id,name,price FROM services", "SELECT id,date,customer,items,tax,total,paid FROM invoices"] {
         c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
-    if check != "ok" || !(1..=2).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
+    if check != "ok" || !(1..=5).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
     Ok(())
 }
 

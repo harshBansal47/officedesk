@@ -10,6 +10,14 @@ import { dirtyKeys, PageHead, useDirty } from "./ui";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type Row = Record<string, any>;
+const readBusinessImage = (file: File) => new Promise<string>((resolve, reject) => {
+  if (!["image/png", "image/jpeg"].includes(file.type)) return reject(new Error("Choose a PNG or JPEG image."));
+  if (file.size > 2 * 1024 * 1024) return reject(new Error("Image must be 2 MB or smaller."));
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error("Could not read that image."));
+  reader.onload = () => resolve(String(reader.result));
+  reader.readAsDataURL(file);
+});
 const q = (sql: string, params: unknown[] = []) =>
   invoke<Row[]>("query", { sql, params });
 const money = (c: number) =>
@@ -39,7 +47,11 @@ export default function App() {
 
   const [preset, setPreset] = useState({ n: 0, tab: "", cust: "" });
   const [bizDirty, setBizDirty] = useState(false);
+  const [businessImages, setBusinessImages] = useState({ logo: "", signature: "" });
   useDirty("settings", bizDirty);
+  useEffect(() => {
+    setBusinessImages({ logo: data.biz.logo_data || "", signature: data.biz.signature_data || "" });
+  }, [data.biz.logo_data, data.biz.signature_data]);
   useEffect(() => {
     const off = getCurrentWindow().onCloseRequested(async (e) => {
       if (
@@ -66,7 +78,7 @@ export default function App() {
       q("SELECT * FROM invoices ORDER BY id DESC"),
       q("SELECT * FROM business"),
       q(
-        "SELECT j.*, i.id AS invoice_id FROM jobs j LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC",
+        "SELECT j.*, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid FROM jobs j LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC",
       ),
     ]);
     setData({ customers, services, invoices, biz: biz[0], jobs });
@@ -244,6 +256,7 @@ export default function App() {
             services={data.services}
             jobs={data.jobs}
             taxRate={data.biz.tax_rate}
+            biz={data.biz}
             run={run}
           />
         </div>
@@ -265,17 +278,30 @@ export default function App() {
           <PageHead crumb="System / Settings" title="Business details" />
           <form
             key={JSON.stringify(data.biz)}
-            className="card flex max-w-md flex-col gap-2"
+            className="card flex max-w-2xl flex-col gap-3"
             onInput={() => setBizDirty(true)}
             onSubmit={(e) => {
               e.preventDefault();
               const f = Object.fromEntries(new FormData(e.currentTarget));
               run(
                 () =>
-                  q("UPDATE business SET name=?, contact=?, tax_rate=?", [
+                  q("UPDATE business SET name=?, contact=?, tax_rate=?, address=?, email=?, phone=?, website=?, tax_id=?, owner_name=?, tax_name=?, currency=?, locale=?, payment_instructions=?, terms=?, logo_data=?, signature_data=?", [
                     f.name,
                     f.contact,
                     Number(f.tax),
+                    f.address,
+                    f.email,
+                    f.phone,
+                    f.website,
+                    f.tax_id,
+                    f.owner_name,
+                    f.tax_name,
+                    f.currency,
+                    f.locale,
+                    f.payment_instructions,
+                    f.terms,
+                    businessImages.logo,
+                    businessImages.signature,
                   ]),
                 "Saved.",
               ).then((ok) => ok && setBizDirty(false));
@@ -289,8 +315,13 @@ export default function App() {
                 defaultValue={data.biz.name}
               />
             </label>
+            <div className="grid gap-3 sm:grid-cols-2">
             <label>
-              Address, phone, email
+              Business address
+              <textarea name="address" rows={3} className="block w-full" defaultValue={data.biz.address} />
+            </label>
+            <label>
+              Legacy contact details
               <textarea
                 name="contact"
                 rows={3}
@@ -298,9 +329,16 @@ export default function App() {
                 defaultValue={data.biz.contact}
               />
             </label>
-            <h3 className="mt-2 font-semibold">Tax</h3>
+            <label>Business email<input name="email" type="email" className="block w-full" defaultValue={data.biz.email} /></label>
+            <label>Business phone<input name="phone" className="block w-full" defaultValue={data.biz.phone} /></label>
+            <label>Website<input name="website" type="url" className="block w-full" defaultValue={data.biz.website} placeholder="https://" /></label>
+            <label>Business registration / tax ID<input name="tax_id" className="block w-full" defaultValue={data.biz.tax_id} /></label>
+            <label>Owner name<input name="owner_name" className="block w-full" defaultValue={data.biz.owner_name} /></label>
+            </div>
+            <h3 className="mt-2 font-semibold">Tax and display format</h3>
+            <label>Tax name<input name="tax_name" className="block" defaultValue={data.biz.tax_name || "Tax"} /></label>
             <label>
-              Sales tax %
+              Default sales tax %
               <input
                 name="tax"
                 type="number"
@@ -310,6 +348,25 @@ export default function App() {
                 defaultValue={data.biz.tax_rate}
               />
             </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>Currency (ISO code)<input name="currency" className="block w-full" defaultValue={data.biz.currency || "USD"} pattern="[A-Za-z]{3}" maxLength={3} title="Use a 3-letter currency code, such as USD, EUR, or INR." /></label>
+              <label>Locale<input name="locale" className="block w-full" defaultValue={data.biz.locale || "en-US"} placeholder="en-US" /></label>
+            </div>
+            <h3 className="mt-2 font-semibold">Invoice footer</h3>
+            <label>Payment instructions / bank details<textarea name="payment_instructions" rows={3} className="block w-full" defaultValue={data.biz.payment_instructions} /></label>
+            <label>Terms and conditions<textarea name="terms" rows={3} className="block w-full" defaultValue={data.biz.terms} /></label>
+            <h3 className="mt-2 font-semibold">Invoice branding</h3>
+            <p className="text-sm text-(--muted)">Images stay in this app’s local business database and backup. PNG or JPEG, up to 2 MB each. Transparent PNG is recommended for signatures.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-(--radius) border border-(--line) p-3">
+                <label className="font-medium">Business logo<input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (e) => { const file = e.currentTarget.files?.[0]; if (!file) return; try { const logo = await readBusinessImage(file); setBusinessImages((current) => ({ ...current, logo })); setBizDirty(true); } catch (error) { setFailed(true); setMsg(error instanceof Error ? error.message : String(error)); } }} /></label>
+                {businessImages.logo && <div className="mt-3 flex items-center gap-3"><img src={businessImages.logo} alt="Business logo preview" className="max-h-16 max-w-36 object-contain" /><button type="button" className="ghost" onClick={() => { setBusinessImages((current) => ({ ...current, logo: "" })); setBizDirty(true); }}>Remove logo</button></div>}
+              </div>
+              <div className="rounded-(--radius) border border-(--line) p-3">
+                <label className="font-medium">Owner signature<input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (e) => { const file = e.currentTarget.files?.[0]; if (!file) return; try { const signature = await readBusinessImage(file); setBusinessImages((current) => ({ ...current, signature })); setBizDirty(true); } catch (error) { setFailed(true); setMsg(error instanceof Error ? error.message : String(error)); } }} /></label>
+                {businessImages.signature && <div className="mt-3 flex items-center gap-3"><img src={businessImages.signature} alt="Owner signature preview" className="max-h-16 max-w-36 object-contain" /><button type="button" className="ghost" onClick={() => { setBusinessImages((current) => ({ ...current, signature: "" })); setBizDirty(true); }}>Remove signature</button></div>}
+              </div>
+            </div>
             <button>Save details</button>
           </form>
           <section className="card mt-4 max-w-md">

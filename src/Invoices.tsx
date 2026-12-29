@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { Badge, Empty, Filters, PageHead, useDirty } from "./ui";
+import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -16,10 +16,20 @@ type Props = {
 };
 const q = (sql: string, params: unknown[] = []) =>
   invoke<Row[]>("query", { sql, params });
-const money = (c: number) =>
-  (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-const status = (v: Row) =>
-  v.paid >= v.total ? "Paid" : v.paid > 0 ? "Partial" : "Unpaid";
+const money = (c: number, currency = "USD", locale = "en-US") => {
+  try {
+    return new Intl.NumberFormat(locale || "en-US", { style: "currency", currency: /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "USD" }).format(c / 100);
+  } catch {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
+  }
+};
+const status = (v: Row) => {
+  if (v.paid >= v.total) return "Paid";
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (v.due_date && v.due_date < today) return "Overdue";
+  return v.paid > 0 ? "Partially paid" : "Unpaid";
+};
 
 export default function Invoices({
   customers,
@@ -37,6 +47,15 @@ export default function Invoices({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [saving, setSaving] = useState(false);
+  const [dueDate, setDueDate] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("");
+  const [discountInput, setDiscountInput] = useState("0");
+  const [extraInput, setExtraInput] = useState("0");
+  const [extraLabel, setExtraLabel] = useState("");
+  const [includeSignature, setIncludeSignature] = useState(false);
+  useEffect(() => {
+    if (biz.signature_data) setIncludeSignature(true);
+  }, [biz.signature_data]);
   useEffect(() => {
     if (newSignal) setMode("new");
   }, [newSignal]);
@@ -59,8 +78,23 @@ export default function Invoices({
     }
   };
   const view = invoices.find((v) => v.id === mode);
+  const viewItems: Row[] = view ? JSON.parse(view.items) : [];
+  const viewCurrency = view?.currency || biz.currency || "USD";
+  const viewLocale = view?.locale || biz.locale || "en-US";
+  const viewSubtotal = viewItems.reduce((sum, item) => sum + Math.round(item.qty * item.price), 0);
+  const viewDiscount = Number(view?.discount || 0);
+  const viewExtra = Number(view?.extra_charge || 0);
+  const viewTaxParts = viewItems.map((item, index) => {
+    if (index === viewItems.length - 1) return Number(view?.tax || 0) - viewItems.slice(0, index).reduce((sum, prior) => sum + Math.round(Number(view?.tax || 0) * Math.round(prior.qty * prior.price) / Math.max(1, viewSubtotal)), 0);
+    return Math.round(Number(view?.tax || 0) * Math.round(item.qty * item.price) / Math.max(1, viewSubtotal));
+  });
+  const billTo = view ? customerFields(view.customer) : {};
   const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price), 0);
-  const tax = Math.round((sub * (biz.tax_rate || 0)) / 100);
+  const discount = Math.min(sub, Math.max(0, Math.round(Number(discountInput || 0) * 100)));
+  const extraCharge = Math.max(0, Math.round(Number(extraInput || 0) * 100));
+  const taxable = Math.max(0, sub - discount);
+  const tax = Math.round((taxable * (biz.tax_rate || 0)) / 100);
+  const total = taxable + tax + extraCharge;
   const edit = (i: number, change: Row) =>
     setLines(lines.map((x, j) => (j === i ? { ...x, ...change } : x)));
   const once = async (fn: () => Promise<unknown>, done: string) => {
@@ -74,19 +108,43 @@ export default function Invoices({
       const c = customers.find((c) => String(c.id) === cust);
       if (!c || !lines.length)
         throw new Error("Choose a customer and add at least one service.");
+      const requestedDiscount = Math.round(Number(discountInput || 0) * 100);
+      const charge = Math.round(Number(extraInput || 0) * 100);
+      if (!Number.isFinite(requestedDiscount) || requestedDiscount < 0 || requestedDiscount > sub)
+        throw new Error("Discount must be between 0 and the invoice subtotal.");
+      if (!Number.isFinite(charge) || charge < 0)
+        throw new Error("Additional charges must be 0 or more.");
       await q(
-        "INSERT INTO invoices(customer,items,tax,total) VALUES(?,?,?,?)",
+        "INSERT INTO invoices(customer,items,tax,total,due_date,payment_terms,tax_name,tax_rate,discount,extra_charge,extra_charge_label,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
-          [c.name, c.phone, c.email, c.address].filter(Boolean).join("\n"),
+          customerSnapshot(c),
           JSON.stringify(lines),
           tax,
-          sub + tax,
+          total,
+          dueDate,
+          paymentTerms.trim(),
+          biz.tax_name || "Tax",
+          biz.tax_rate || 0,
+          requestedDiscount,
+          charge,
+          extraLabel.trim(),
+          biz.currency || "USD",
+          biz.locale || "en-US",
+          biz.payment_instructions || "",
+          biz.terms || "",
+          includeSignature ? 1 : 0,
         ],
       );
     }, "Invoice created.");
     if (ok) {
       setCust("");
       setLines([]);
+      setDueDate("");
+      setPaymentTerms("");
+      setDiscountInput("0");
+      setExtraInput("0");
+      setExtraLabel("");
+      setIncludeSignature(Boolean(biz.signature_data));
       setSearch("");
       setFilter("All");
       setMode("list");
@@ -125,11 +183,12 @@ export default function Invoices({
           }}
         >
           <Badge status={status(view)} />
-          <strong>{money(view.total - view.paid)} due</strong>
+          <strong>{money(view.total - view.paid, viewCurrency, viewLocale)} due</strong>
+          {biz.signature_data && <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(view.show_signature)} onChange={(e) => run(() => q("UPDATE invoices SET show_signature=? WHERE id=?", [e.target.checked ? 1 : 0, view.id]), "Invoice signature preference saved.")} />Show authorized signature</label>}
           {view.paid < view.total && (
             <>
               <label className="ml-auto">
-                New payment amount{" "}
+                New payment amount ({viewCurrency}){" "}
                 <input
                   name="amount"
                   type="number"
@@ -148,35 +207,82 @@ export default function Invoices({
             history.
           </p>
         </form>
-        <article className="card max-w-2xl">
-          <h2>{biz.name}</h2>
-          <p className="whitespace-pre-line">{biz.contact}</p>
-          <h3 className="mt-6 text-lg font-semibold">
-            Invoice {view.id}, {view.date}
-          </h3>
-          <p className="my-3 whitespace-pre-line">{view.customer}</p>
-          <table className="w-full">
-            <tbody>
-              {(JSON.parse(view.items) as Row[]).map((l) => (
-                <tr key={l.key}>
-                  <td>{l.name}</td>
-                  <td>
-                    {l.qty} × {money(l.price)}
-                  </td>
-                  <td>{money(Math.round(l.qty * l.price))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-3 text-right">
-            Tax {money(view.tax)}
-            <br />
-            <b>Total {money(view.total)}</b>
-            <br />
-            Paid {money(view.paid)}
-            <br />
-            Balance due {money(view.total - view.paid)}
-          </p>
+        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">
+          <header className="mb-7 flex items-start justify-between gap-6 border-b border-slate-200 pb-5">
+            <div className="flex min-w-0 items-start gap-4">
+              {biz.logo_data && <img src={biz.logo_data} alt={`${biz.name || "Business"} logo`} className="max-h-20 max-w-28 shrink-0 object-contain" />}
+              <div className="min-w-0">
+                <h2 className="break-words text-2xl font-bold">{biz.name || "Your business"}</h2>
+                {[biz.address, biz.email, biz.phone, biz.website, biz.tax_id ? `Tax ID: ${biz.tax_id}` : ""].filter(Boolean).length
+                  ? <div className="mt-2 space-y-0.5 break-words text-sm text-slate-600">
+                      {biz.address && <p className="whitespace-pre-line">{biz.address}</p>}
+                      {biz.email && <p>{biz.email}</p>}
+                      {biz.phone && <p>{biz.phone}</p>}
+                      {biz.website && <p>{biz.website}</p>}
+                      {biz.tax_id && <p>Tax ID: {biz.tax_id}</p>}
+                    </div>
+                  : biz.contact && <p className="mt-2 whitespace-pre-line text-sm text-slate-600">{biz.contact}</p>}
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Invoice</p>
+              <h2 className="mt-1 text-3xl font-bold tracking-tight">#{String(view.id).padStart(4, "0")}</h2>
+              <div className="mt-2"><Badge status={status(view)} /></div>
+            </div>
+          </header>
+          <div className="mb-7 grid gap-6 border-b border-slate-200 pb-6 sm:grid-cols-2">
+            <section>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Bill to</p>
+              {billTo.name && <p className="mt-2 break-words font-semibold">{billTo.name}</p>}
+              {billTo.company && <p className="break-words">{billTo.company}</p>}
+              {billTo.address && <p className="whitespace-pre-line break-words">{billTo.address}</p>}
+              {billTo.email && <p className="break-words">{billTo.email}</p>}
+              {billTo.phone && <p>{billTo.phone}</p>}
+              {billTo.details && <p className="break-words">{billTo.details}</p>}
+            </section>
+            <section className="sm:text-right">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Invoice details</p>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:ml-auto sm:max-w-xs">
+                <dt className="text-slate-500">Invoice number</dt><dd className="font-medium">#{String(view.id).padStart(4, "0")}</dd>
+                <dt className="text-slate-500">Issue date</dt><dd>{view.date}</dd>
+                {view.due_date && <><dt className="text-slate-500">Due date</dt><dd>{view.due_date}</dd></>}
+                {view.payment_terms && <><dt className="text-slate-500">Payment terms</dt><dd className="break-words">{view.payment_terms}</dd></>}
+              </dl>
+            </section>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="invoice-items w-full min-w-[560px] border-0">
+              <thead><tr className="border-b border-slate-300 bg-slate-50"><th className="py-3 text-slate-600">Description</th><th className="py-3 text-right text-slate-600">Qty</th><th className="py-3 text-right text-slate-600">Unit price</th><th className="py-3 text-right text-slate-600">Tax</th><th className="py-3 text-right text-slate-600">Line total</th></tr></thead>
+              <tbody>
+                {viewItems.map((l, index) => (
+                  <tr key={l.key} className="border-b border-slate-100">
+                    <td className="py-3"><p className="font-medium">{l.name}</p>{l.description && <p className="mt-0.5 whitespace-pre-line text-xs text-slate-500">{l.description}</p>}</td>
+                    <td className="py-3 text-right tabular-nums">{l.qty}</td>
+                    <td className="py-3 text-right tabular-nums">{money(l.price, viewCurrency, viewLocale)}</td>
+                    <td className="py-3 text-right tabular-nums">{money(viewTaxParts[index] || 0, viewCurrency, viewLocale)}</td>
+                    <td className="py-3 text-right font-medium tabular-nums">{money(Math.round(l.qty * l.price), viewCurrency, viewLocale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <section className="ml-auto mt-5 w-full max-w-sm space-y-1.5 text-sm">
+            <p className="flex justify-between gap-4"><span className="text-slate-600">Subtotal</span><span className="tabular-nums">{money(viewSubtotal, viewCurrency, viewLocale)}</span></p>
+            {viewDiscount > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">Discount</span><span className="tabular-nums">−{money(viewDiscount, viewCurrency, viewLocale)}</span></p>}
+            {Number(view.tax) > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.tax_name || "Tax"}{Number(view.tax_rate) > 0 ? ` (${Number(view.tax_rate)}%)` : ""}</span><span className="tabular-nums">{money(view.tax, viewCurrency, viewLocale)}</span></p>}
+            {viewExtra > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.extra_charge_label || "Additional charges"}</span><span className="tabular-nums">{money(viewExtra, viewCurrency, viewLocale)}</span></p>}
+            <p className="flex justify-between gap-4 border-t border-slate-300 pt-2 text-lg font-bold"><span>Total</span><span className="tabular-nums">{money(view.total, viewCurrency, viewLocale)}</span></p>
+            {Number(view.paid) > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">Amount paid</span><span className="tabular-nums">{money(view.paid, viewCurrency, viewLocale)}</span></p>}
+            <p className="flex justify-between gap-4 font-semibold"><span>Balance due</span><span className="tabular-nums">{money(view.total - view.paid, viewCurrency, viewLocale)}</span></p>
+          </section>
+          <footer className="mt-10 grid gap-7 border-t border-slate-200 pt-5 sm:grid-cols-[1fr_auto]">
+            <div className="space-y-3 text-sm">
+              <p className="font-medium">Thank you for your business.</p>
+              {view.payment_instructions && <p className="whitespace-pre-line"><strong>Payment instructions</strong><br />{view.payment_instructions}</p>}
+              {view.terms && <p className="whitespace-pre-line text-xs text-slate-600"><strong>Terms and conditions</strong><br />{view.terms}</p>}
+            </div>
+            {biz.signature_data && view.show_signature && <div className="min-w-44 self-end text-center sm:ml-8"><img src={biz.signature_data} alt="Authorized signature" className="mx-auto mb-1 max-h-20 max-w-48 object-contain" /><div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Authorized Signature</div><p className="mt-1 text-sm font-medium">{biz.owner_name || biz.name}</p></div>}
+          </footer>
         </article>
       </>
     );
@@ -197,19 +303,7 @@ export default function Invoices({
         </PageHead>
         <div className="card max-w-3xl">
           <div className="mb-3 flex flex-wrap gap-2">
-            <select
-              aria-label="Customer"
-              autoFocus
-              value={cust}
-              onChange={(e) => setCust(e.target.value)}
-            >
-              <option value="">Choose customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <CustomerPicker customers={customers} value={cust} onChange={setCust} />
             <select
               aria-label="Add service"
               value=""
@@ -221,6 +315,7 @@ export default function Invoices({
                     {
                       key: crypto.randomUUID(),
                       name: s.name,
+                      description: s.description || "",
                       price: s.price,
                       qty: 1,
                     },
@@ -230,20 +325,24 @@ export default function Invoices({
               <option value="">Add service</option>
               {services.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({money(s.price)})
+                  {s.name} ({money(s.price, biz.currency || "USD", biz.locale || "en-US")})
                 </option>
               ))}
             </select>
           </div>
+          <div className="mb-5 grid gap-3 border-b border-(--line) pb-4 sm:grid-cols-2">
+            <label>Due date<input type="date" className="ml-2" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+            <label>Payment terms<input className="ml-2" placeholder="e.g. Due on receipt" value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} /></label>
+          </div>
           {lines.map((l, i) => (
-            <div key={l.key} className="mb-2 flex items-center gap-2">
-              <span className="flex-1">{l.name}</span>
+            <div key={l.key} className="mb-2 grid grid-cols-[minmax(0,1fr)_5rem_7rem_auto] items-center gap-2">
+              <span className="min-w-0">{l.name}</span>
               <input
                 aria-label="Quantity"
                 type="number"
                 min="0"
                 className="w-20"
-                defaultValue={l.qty}
+                value={l.qty}
                 onChange={(e) =>
                   edit(i, { qty: Math.max(0, Number(e.target.value)) })
                 }
@@ -254,7 +353,7 @@ export default function Invoices({
                 min="0"
                 step="0.01"
                 className="w-28"
-                defaultValue={l.price / 100}
+                value={l.price / 100}
                 onChange={(e) =>
                   edit(i, {
                     price: Math.max(
@@ -265,6 +364,7 @@ export default function Invoices({
                 }
               />
               <button
+                type="button"
                 className="ghost"
                 onClick={() => setLines(lines.filter((_, j) => j !== i))}
               >
@@ -272,13 +372,19 @@ export default function Invoices({
               </button>
             </div>
           ))}
-          <p className="text-right">
-            Subtotal {money(sub)}
-            <br />
-            Tax {money(tax)}
-            <br />
-            <b>Total {money(sub + tax)}</b>
-          </p>
+          <div className="mt-5 grid gap-3 border-t border-(--line) pt-4 sm:grid-cols-2">
+            <label>Discount amount<input type="number" min="0" max={sub / 100} step="0.01" className="ml-2 w-32" value={discountInput} onChange={(e) => setDiscountInput(e.target.value)} /></label>
+            <label>Additional charge<input type="number" min="0" step="0.01" className="ml-2 w-32" value={extraInput} onChange={(e) => setExtraInput(e.target.value)} /></label>
+            {extraCharge > 0 && <label className="sm:col-start-2">Charge description<input className="ml-2" value={extraLabel} onChange={(e) => setExtraLabel(e.target.value)} placeholder="e.g. Materials" /></label>}
+          </div>
+          <div className="ml-auto mt-5 w-full max-w-sm space-y-1.5 text-right text-sm">
+            <p className="flex justify-between"><span>Subtotal</span><span>{money(sub, biz.currency || "USD", biz.locale || "en-US")}</span></p>
+            {discount > 0 && <p className="flex justify-between"><span>Discount</span><span>−{money(discount, biz.currency || "USD", biz.locale || "en-US")}</span></p>}
+            {tax > 0 && <p className="flex justify-between"><span>{biz.tax_name || "Tax"}{biz.tax_rate ? ` (${biz.tax_rate}%)` : ""}</span><span>{money(tax, biz.currency || "USD", biz.locale || "en-US")}</span></p>}
+            {extraCharge > 0 && <p className="flex justify-between"><span>{extraLabel || "Additional charges"}</span><span>{money(extraCharge, biz.currency || "USD", biz.locale || "en-US")}</span></p>}
+            <p className="flex justify-between border-t border-(--line) pt-2 text-lg font-bold"><span>Total</span><span>{money(total, biz.currency || "USD", biz.locale || "en-US")}</span></p>
+          </div>
+          {biz.signature_data && <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={includeSignature} onChange={(e) => setIncludeSignature(e.target.checked)} />Include authorized signature on this invoice</label>}
         </div>
       </>
     );
@@ -286,13 +392,13 @@ export default function Invoices({
   const shown = invoices.filter(
     (v) =>
       (filter === "All" || status(v) === filter) &&
-      `${v.id} ${v.customer.split("\n")[0]}`
+      `${v.id} ${customerName(v.customer)}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
   const metrics = [
-    ["Total billed", money(invoices.reduce((t, v) => t + v.total, 0))],
-    ["Outstanding", money(invoices.reduce((t, v) => t + v.total - v.paid, 0))],
+    ["Total billed", money(invoices.reduce((t, v) => t + v.total, 0), biz.currency || "USD", biz.locale || "en-US")],
+    ["Outstanding", money(invoices.reduce((t, v) => t + v.total - v.paid, 0), biz.currency || "USD", biz.locale || "en-US")],
     ["Open invoices", invoices.filter((v) => status(v) !== "Paid").length],
   ];
   return (
@@ -317,7 +423,7 @@ export default function Invoices({
           <Filters
             search={search}
             onSearch={setSearch}
-            options={["All", "Unpaid", "Partial", "Paid"]}
+            options={["All", "Unpaid", "Partially paid", "Overdue", "Paid"]}
             value={filter}
             onChange={setFilter}
           />
@@ -327,31 +433,56 @@ export default function Invoices({
                 <tr>
                   <th>No.</th>
                   <th>Customer</th>
-                  <th>Date</th>
+                  <th>Issued</th>
+                  <th>Due</th>
                   <th>Status</th>
                   <th>Total</th>
                   <th>Balance</th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((v) => (
-                  <tr key={v.id}>
+                  <tr
+                    key={v.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open invoice ${v.id}`}
+                    className="cursor-pointer hover:bg-(--canvas) focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+                    onClick={() => setMode(v.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setMode(v.id);
+                      }
+                    }}
+                  >
                     <td>
-                      <button
-                        className="ghost"
-                        aria-label={`Open invoice ${v.id}`}
-                        onClick={() => setMode(v.id)}
-                      >
-                        {v.id}
-                      </button>
+                      <span className="font-semibold">#{String(v.id).padStart(4, "0")}</span>
                     </td>
-                    <td>{v.customer.split("\n")[0]}</td>
+                    <td>{customerName(v.customer)}</td>
                     <td>{v.date}</td>
+                    <td>{v.due_date || "—"}</td>
                     <td>
                       <Badge status={status(v)} />
                     </td>
-                    <td>{money(v.total)}</td>
-                    <td>{money(v.total - v.paid)}</td>
+                    <td>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</td>
+                    <td>{money(v.total - v.paid, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        className="ghost inline-flex items-center gap-1"
+                        aria-label={`Open invoice ${v.id}`}
+                        title="Open invoice"
+                        onClick={(e) => { e.stopPropagation(); setMode(v.id); }}
+                      >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M14 3h7v7M21 3l-9 9" />
+                          <path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
+                        </svg>
+                        <span className="hidden sm:inline">Open</span>
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

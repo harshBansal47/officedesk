@@ -101,8 +101,19 @@ td {
   overflow-wrap: anywhere;
 }
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+    @bottom-right {
+      color: #64748b;
+      font-size: 8pt;
+      content: "Page " counter(page) " of " counter(pages);
+    }
+  }
   input:not([type="checkbox"]) {
     border: 0;
+    padding-left: 0;
+    padding-right: 0;
   }
   .no-print,
   [hidden] {
@@ -118,5 +129,32 @@ td {
     border: 0;
     box-shadow: none;
     padding: 0;
+  }
+  .invoice-paper,
+  .work-order {
+    max-width: none !important;
+    width: 100% !important;
+    color: #111;
+  }
+  .invoice-paper .overflow-x-auto {
+    overflow: visible !important;
+  }
+  .invoice-items {
+    min-width: 0 !important;
+    table-layout: fixed;
+  }
+  .invoice-paper footer,
+  .invoice-paper section,
+  .invoice-paper tr {
+    break-inside: avoid;
+  }
+  .work-order section {
+    break-inside: avoid;
+  }
+  table thead {
+    display: table-header-group;
+  }
+  table tr {
+    break-inside: avoid;
   }
 }

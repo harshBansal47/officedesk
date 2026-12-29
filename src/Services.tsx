@@ -11,11 +11,18 @@ const tasksOf = (s: Row) =>
   String(s.checklist ?? "")
     .split("\n")
     .filter(Boolean);
+const STARTER_TASKS = [
+  "Confirm scope and protect surrounding areas",
+  "Complete service and inspect the result",
+  "Clean work area and review with customer",
+];
 
 export default function Services({ services, run }: Props) {
   const [form, setForm] = useState<{
     id?: number;
     name: string;
+    description: string;
+    materials: string;
     price: string;
     tasks: string[];
   } | null>(null);
@@ -27,10 +34,12 @@ export default function Services({ services, run }: Props) {
         ? {
             id: s.id,
             name: s.name,
+            description: s.description || "",
+            materials: s.materials || "",
             price: (s.price / 100).toFixed(2),
-            tasks: tasksOf(s),
+            tasks: tasksOf(s).length ? tasksOf(s) : STARTER_TASKS,
           }
-        : { name: "", price: "", tasks: [] },
+        : { name: "", description: "", materials: "", price: "", tasks: STARTER_TASKS },
     );
   };
   const change = (c: Partial<NonNullable<typeof form>>) => {
@@ -43,6 +52,8 @@ export default function Services({ services, run }: Props) {
       if (!f.name.trim()) throw new Error("Enter a service name.");
       const values = [
         f.name.trim(),
+        f.description.trim(),
+        f.materials.trim(),
         Math.round(Number(f.price) * 100),
         f.tasks
           .map((t) => t.trim())
@@ -53,11 +64,11 @@ export default function Services({ services, run }: Props) {
         "query",
         f.id
           ? {
-              sql: "UPDATE services SET name=?,price=?,checklist=? WHERE id=?",
+              sql: "UPDATE services SET name=?,description=?,materials=?,price=?,checklist=? WHERE id=?",
               params: [...values, f.id],
             }
           : {
-              sql: "INSERT INTO services(name,price,checklist) VALUES(?,?,?)",
+              sql: "INSERT INTO services(name,description,materials,price,checklist) VALUES(?,?,?,?,?)",
               params: values,
             },
       );
@@ -74,6 +85,7 @@ export default function Services({ services, run }: Props) {
           <thead>
             <tr>
               <th>Service</th>
+              <th>Description</th>
               <th>Price</th>
               <th>Checklist</th>
               <th />
@@ -83,8 +95,9 @@ export default function Services({ services, run }: Props) {
             {services.map((s) => (
               <tr key={s.id}>
                 <td>{s.name}</td>
+                <td>{s.description || "—"}</td>
                 <td>${(s.price / 100).toFixed(2)}</td>
-                <td>{tasksOf(s).length} tasks</td>
+                <td>{tasksOf(s).length ? `${tasksOf(s).length} tasks` : "Starter checklist"}</td>
                 <td>
                   <button className="ghost" onClick={() => open(s)}>
                     Edit
@@ -116,6 +129,14 @@ export default function Services({ services, run }: Props) {
             />
           </label>
           <label>
+            Work description
+            <textarea className="block w-full" rows={3} value={form.description} onChange={(e) => change({ description: e.target.value })} />
+          </label>
+          <label>
+            Materials / parts required
+            <textarea className="block w-full" rows={2} value={form.materials} onChange={(e) => change({ materials: e.target.value })} />
+          </label>
+          <label>
             Price (USD)
             <input
               className="block w-full"
@@ -129,7 +150,7 @@ export default function Services({ services, run }: Props) {
           </label>
           <p className="font-semibold">Checklist ({form.tasks.length} tasks)</p>
           <p className="text-xs text-(--muted)">
-            Changes apply to new jobs only. Existing jobs keep their own copy.
+            Start with a useful field checklist, then tailor it to this service. Changes apply to new jobs only.
           </p>
           {form.tasks.map((t, i) => (
             <div key={i} className="flex gap-2">

@@ -20,7 +20,7 @@ export const PageHead = ({
 );
 export const Badge = ({ status }: { status: string }) => (
   <span
-    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${["Paid", "Billed"].includes(status) ? "bg-emerald-100 text-emerald-900" : status === "Partial" ? "bg-amber-100 text-amber-900" : "bg-slate-200 text-slate-800"}`}
+    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${["Paid", "Billed", "Completed"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["Partial", "Partially paid", "In Progress"].includes(status) ? "bg-amber-100 text-amber-900" : ["Overdue", "Cancelled"].includes(status) ? "bg-rose-100 text-rose-900" : status === "Scheduled" ? "bg-sky-100 text-sky-900" : "bg-slate-200 text-slate-800"}`}
   >
     {status}
   </span>
@@ -28,6 +28,101 @@ export const Badge = ({ status }: { status: string }) => (
 export const Empty = ({ children }: { children: ReactNode }) => (
   <div className="card text-center text-(--muted)">{children}</div>
 );
+export const customerSnapshot = (c: Record<string, any>) =>
+  [["Name", c.name], ["Company", c.company], ["Address", c.address], ["Email", c.email], ["Phone", c.phone]]
+    .filter(([, value]) => String(value ?? "").trim())
+    .map(([label, value]) => `${label}: ${String(value).trim()}`)
+    .join("\n");
+export const customerName = (snapshot: string) => {
+  const first = String(snapshot ?? "").split("\n")[0] ?? "";
+  return first.replace(/^Name:\s*/i, "");
+};
+export const customerFields = (snapshot: string) => {
+  const fields: Record<string, string> = {};
+  let labeled = false;
+  for (const line of String(snapshot ?? "").split("\n")) {
+    const match = line.match(/^(Name|Company|Address|Email|Phone):\s*(.*)$/i);
+    if (match) {
+      fields[match[1].toLowerCase()] = match[2].trim();
+      labeled = true;
+    }
+  }
+  if (!labeled) {
+    const [name = "", ...details] = String(snapshot ?? "").split("\n");
+    fields.name = name;
+    fields.details = details.filter(Boolean).join(" · ");
+  }
+  return fields;
+};
+export function CustomerPicker({
+  customers,
+  value,
+  onChange,
+}: {
+  customers: Record<string, any>[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const selected = customers.find((c) => String(c.id) === value);
+  const matches = customers
+    .filter((c) =>
+      `${c.name} ${c.company ?? ""} ${c.phone ?? ""} ${c.email ?? ""}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    )
+    .slice(0, 8);
+  const recent = [...customers]
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .slice(0, 6);
+  const options = query.trim() ? matches : recent;
+  return (
+    <div className="relative min-w-64 flex-1">
+      {selected ? (
+        <div className="flex min-h-9 items-center justify-between gap-2 rounded-(--radius) border border-(--line) bg-(--surface) px-3">
+          <span className="truncate">
+            <strong>{selected.name}</strong>
+            {selected.phone ? <span className="ml-2 text-(--muted)">{selected.phone}</span> : null}
+          </span>
+          <button type="button" className="ghost shrink-0" onClick={() => { onChange(""); setQuery(""); }}>Change</button>
+        </div>
+      ) : (
+        <>
+          <input
+            aria-label="Find customer"
+            className="w-full"
+            placeholder="Find customer by name, phone, or email…"
+            value={query}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+          />
+          {open && (
+            <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-(--radius) border border-(--line) bg-(--surface) p-1 shadow-lg">
+              <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-(--muted)">
+                {query.trim() ? "Matching customers" : "Recently added"}
+              </p>
+              {options.length ? options.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="flex h-auto w-full flex-col items-start bg-transparent px-3 py-2 text-left text-(--ink) hover:bg-(--brand-soft)"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => { onChange(String(c.id)); setQuery(""); setOpen(false); }}
+                >
+                  <span className="font-semibold">{c.name}</span>
+                  <span className="text-xs text-(--muted)">{[c.company, c.phone, c.email].filter(Boolean).join(" · ")}</span>
+                </button>
+              )) : <p className="px-3 py-2 text-sm text-(--muted)">{query.trim() ? "No customers found." : "No customers added yet."}</p>}
+              {query.trim() && customers.length > matches.length && matches.length === 8 && <p className="px-3 py-1 text-xs text-(--muted)">Keep typing to narrow the results.</p>}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 export const Filters = (p: {
   search: string;
   onSearch: (v: string) => void;
