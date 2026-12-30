@@ -1,191 +1,75 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Drawer, Empty, PageHead } from "./ui";
 
 type Row = Record<string, any>;
-type Props = {
-  services: Row[];
-  run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-};
-const tasksOf = (s: Row) =>
-  String(s.checklist ?? "")
-    .split("\n")
-    .filter(Boolean);
-const STARTER_TASKS = [
-  "Confirm scope and protect surrounding areas",
-  "Complete service and inspect the result",
-  "Clean work area and review with customer",
-];
+type Run = (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
+const q = (sql: string, params: unknown[] = []) => invoke<Row[]>("query", { sql, params });
+export const PRICING: Record<string, string> = { fixed: "Fixed price", item: "Price per item", area: "Price per area" };
+export const parseTasks = (checklist: unknown) =>
+  String(checklist ?? "").split("\n").filter(Boolean).map((t) => ({ text: t.replace(/^\?/, ""), on: !t.startsWith("?") }));
 
-export default function Services({ services, run }: Props) {
-  const [form, setForm] = useState<{
-    id?: number;
-    name: string;
-    description: string;
-    materials: string;
-    price: string;
-    tasks: string[];
-  } | null>(null);
+export function ServiceDrawer({ service, run, onClose }: { service: Row; run: Run; onClose: (savedId?: number) => void }) {
+  const [f, setF] = useState({
+    name: service.name ?? "", description: service.description ?? "", materials: service.materials ?? "",
+    price: service.id ? (service.price / 100).toFixed(2) : "", pricing: service.pricing ?? "fixed", unit: service.unit ?? "",
+    tasks: parseTasks(service.checklist), addons: [] as { name: string; price: string }[],
+  });
   const [dirty, setDirty] = useState(false);
-  const open = (s?: Row) => {
-    setDirty(false);
-    setForm(
-      s
-        ? {
-            id: s.id,
-            name: s.name,
-            description: s.description || "",
-            materials: s.materials || "",
-            price: (s.price / 100).toFixed(2),
-            tasks: tasksOf(s).length ? tasksOf(s) : STARTER_TASKS,
-          }
-        : { name: "", description: "", materials: "", price: "", tasks: STARTER_TASKS },
-    );
-  };
-  const change = (c: Partial<NonNullable<typeof form>>) => {
-    setDirty(true);
-    setForm({ ...form!, ...c });
-  };
+  const change = (c: Partial<typeof f>) => { setDirty(true); setF((old) => ({ ...old, ...c })); };
+  useEffect(() => {
+    if (service.id) q("SELECT name,price FROM service_addons WHERE service_id=?", [service.id])
+      .then((rows) => setF((old) => ({ ...old, addons: rows.map((r) => ({ name: r.name, price: (r.price / 100).toFixed(2) })) })));
+  }, []);
   const save = async () => {
-    const f = form!;
+    let id = service.id as number | undefined;
     const ok = await run(async () => {
       if (!f.name.trim()) throw new Error("Enter a service name.");
-      const values = [
-        f.name.trim(),
-        f.description.trim(),
-        f.materials.trim(),
-        Math.round(Number(f.price) * 100),
-        f.tasks
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .join("\n"),
-      ];
-      await invoke(
-        "query",
-        f.id
-          ? {
-              sql: "UPDATE services SET name=?,description=?,materials=?,price=?,checklist=? WHERE id=?",
-              params: [...values, f.id],
-            }
-          : {
-              sql: "INSERT INTO services(name,description,materials,price,checklist) VALUES(?,?,?,?,?)",
-              params: values,
-            },
-      );
+      const values = [f.name.trim(), f.description, f.materials, Math.round(Number(f.price) * 100), f.pricing,
+        f.pricing === "fixed" ? "" : f.unit.trim() || (f.pricing === "area" ? "sq ft" : "item"),
+        f.tasks.filter((t) => t.text.trim()).map((t) => (t.on ? "" : "?") + t.text.trim()).join("\n")];
+      if (id) await q("UPDATE services SET name=?,description=?,materials=?,price=?,pricing=?,unit=?,checklist=? WHERE id=?", [...values, id]);
+      else id = (await q("INSERT INTO services(name,description,materials,price,pricing,unit,checklist) VALUES(?,?,?,?,?,?,?) RETURNING id", values))[0].id;
+      await q("DELETE FROM service_addons WHERE service_id=?", [id]);
+      const addons = f.addons.filter((a) => a.name.trim()).map((a) => ({ name: a.name.trim(), price: Math.round(Number(a.price) * 100) }));
+      await q("INSERT INTO service_addons(service_id,name,price) SELECT ?, json_extract(value,'$.name'), json_extract(value,'$.price') FROM json_each(?)", [id, JSON.stringify(addons)]);
     }, "Service saved.");
-    if (ok) setForm(null);
+    if (ok) onClose(id);
   };
+  const row = <T,>(list: T[], i: number, c: Partial<T>) => list.map((x, j) => (j === i ? { ...x, ...c } : x));
   return (
-    <>
-      <PageHead crumb="Directory / Services" title="Services">
-        <button onClick={() => open()}>New service</button>
-      </PageHead>
-      {services.length ? (
-        <table className="w-full">
-          <thead>
-            <tr>
-              <th>Service</th>
-              <th>Description</th>
-              <th>Price</th>
-              <th>Checklist</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {services.map((s) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                <td>{s.description || "—"}</td>
-                <td>${(s.price / 100).toFixed(2)}</td>
-                <td>{tasksOf(s).length ? `${tasksOf(s).length} tasks` : "Starter checklist"}</td>
-                <td>
-                  <button className="ghost" onClick={() => open(s)}>
-                    Edit
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <Empty>
-          No services yet. Choose New service to add one with its price.
-        </Empty>
-      )}
-      {form && (
-        <Drawer
-          title={form.id ? "Edit service" : "New service"}
-          dirty={dirty}
-          onClose={() => setForm(null)}
-          onSave={save}
-        >
-          <label>
-            Name
-            <input
-              className="block w-full"
-              required
-              value={form.name}
-              onChange={(e) => change({ name: e.target.value })}
-            />
-          </label>
-          <label>
-            Work description
-            <textarea className="block w-full" rows={3} value={form.description} onChange={(e) => change({ description: e.target.value })} />
-          </label>
-          <label>
-            Materials / parts required
-            <textarea className="block w-full" rows={2} value={form.materials} onChange={(e) => change({ materials: e.target.value })} />
-          </label>
-          <label>
-            Price (USD)
-            <input
-              className="block w-full"
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.price}
-              onChange={(e) => change({ price: e.target.value })}
-            />
-          </label>
-          <p className="font-semibold">Checklist ({form.tasks.length} tasks)</p>
-          <p className="text-xs text-(--muted)">
-            Start with a useful field checklist, then tailor it to this service. Changes apply to new jobs only.
-          </p>
-          {form.tasks.map((t, i) => (
-            <div key={i} className="flex gap-2">
-              <input
-                aria-label={`Task ${i + 1}`}
-                className="min-w-0 flex-1"
-                value={t}
-                onChange={(e) =>
-                  change({
-                    tasks: form.tasks.map((x, j) =>
-                      j === i ? e.target.value : x,
-                    ),
-                  })
-                }
-              />
-              <button
-                type="button"
-                className="ghost"
-                onClick={() =>
-                  change({ tasks: form.tasks.filter((_, j) => j !== i) })
-                }
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => change({ tasks: [...form.tasks, ""] })}
-          >
-            Add task
-          </button>
-        </Drawer>
-      )}
-    </>
+    <Drawer title={service.id ? "Edit service" : "New service"} dirty={dirty} onClose={() => onClose()} onSave={save}>
+      <label>Name<input className="block w-full" required value={f.name} onChange={(e) => change({ name: e.target.value })} /></label>
+      <label>How is it priced?<select className="block w-full" value={f.pricing} onChange={(e) => change({ pricing: e.target.value })}>
+        {Object.entries(PRICING).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
+      {f.pricing !== "fixed" && <label>Unit<input className="block w-full" placeholder={f.pricing === "area" ? "sq ft" : "window"} value={f.unit} onChange={(e) => change({ unit: e.target.value })} /></label>}
+      <label>{f.pricing === "fixed" ? "Price" : "Price per unit"}<input className="block w-full" required type="number" min="0" step="0.01" value={f.price} onChange={(e) => change({ price: e.target.value })} /></label>
+      <p className="font-semibold">Tasks (ticked ones are pre-selected)</p>
+      {f.tasks.map((t, i) => <div key={i} className="flex items-center gap-2">
+        <input type="checkbox" aria-label="Selected by default" checked={t.on} onChange={(e) => change({ tasks: row(f.tasks, i, { on: e.target.checked }) })} />
+        <input aria-label="Task" className="min-w-0 flex-1" value={t.text} onChange={(e) => change({ tasks: row(f.tasks, i, { text: e.target.value }) })} />
+        <button type="button" className="ghost" onClick={() => change({ tasks: f.tasks.filter((_, j) => j !== i) })}>✕</button>
+      </div>)}
+      <button type="button" className="ghost" onClick={() => change({ tasks: [...f.tasks, { text: "", on: true }] })}>Add task</button>
+      <p className="font-semibold">Add-ons (optional extras)</p>
+      {f.addons.map((a, i) => <div key={i} className="flex gap-2">
+        <input aria-label="Add-on name" className="min-w-0 flex-1" value={a.name} onChange={(e) => change({ addons: row(f.addons, i, { name: e.target.value }) })} />
+        <input aria-label="Add-on price" type="number" min="0" step="0.01" className="w-24" value={a.price} onChange={(e) => change({ addons: row(f.addons, i, { price: e.target.value }) })} />
+        <button type="button" className="ghost" onClick={() => change({ addons: f.addons.filter((_, j) => j !== i) })}>✕</button>
+      </div>)}
+      <button type="button" className="ghost" onClick={() => change({ addons: [...f.addons, { name: "", price: "" }] })}>Add add-on</button>
+    </Drawer>
   );
+}
+
+export default function Services({ services, run }: { services: Row[]; run: Run }) {
+  const [editing, setEditing] = useState<Row | null>(null);
+  return <>
+    <PageHead crumb="Directory / Services" title="Services"><button onClick={() => setEditing({})}>New service</button></PageHead>
+    {services.length ? <table className="w-full"><tbody>{services.map((s) => <tr key={s.id}>
+      <td>{s.name}</td><td>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</td><td>{parseTasks(s.checklist).length} tasks</td>
+      <td><button className="ghost" onClick={() => setEditing(s)}>Edit</button></td></tr>)}</tbody></table>
+      : <Empty>No services yet. Choose New service.</Empty>}
+    {editing && <ServiceDrawer service={editing} run={run} onClose={() => setEditing(null)} />}
+  </>;
 }

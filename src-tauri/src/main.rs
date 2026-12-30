@@ -108,10 +108,18 @@ CREATE TABLE expenses(id INTEGER PRIMARY KEY, date TEXT NOT NULL, label TEXT NOT
 PRAGMA user_version = 7;
 COMMIT;";
 
+const V8: &str = "
+BEGIN;
+ALTER TABLE services ADD COLUMN pricing TEXT NOT NULL DEFAULT 'fixed';
+ALTER TABLE services ADD COLUMN unit TEXT NOT NULL DEFAULT '';
+CREATE TABLE service_addons(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL);
+PRAGMA user_version = 8;
+COMMIT;";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 7 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > 8 { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
     if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
@@ -119,6 +127,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 4 { c.execute_batch(V5).map_err(s)?; }
     if version(c)? == 5 { c.execute_batch(V6).map_err(s)?; }
     if version(c)? == 6 { c.execute_batch(V7).map_err(s)?; }
+    if version(c)? == 7 { c.execute_batch(V8).map_err(s)?; }
     Ok(())
 }
 
@@ -179,6 +188,11 @@ fn validate(path: &str) -> R<()> {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
         }
     }
+    if v >= 8 {
+        for sql in ["SELECT pricing,unit FROM services", "SELECT service_id,name,price FROM service_addons"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
     if v >= 7 {
         for sql in ["SELECT customer_id,text,date,due,done FROM notes", "SELECT date,label,amount FROM expenses"] {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
@@ -198,7 +212,7 @@ fn validate(path: &str) -> R<()> {
         "SELECT id,name,price FROM services", "SELECT id,date,customer,items,tax,total,paid FROM invoices"] {
         c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
-    if check != "ok" || !(1..=7).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
+    if check != "ok" || !(1..=8).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
     Ok(())
 }
 
@@ -222,7 +236,7 @@ fn print_page(window: tauri::WebviewWindow) -> R<()> { window.print().map_err(s)
 fn tables(conn: &Connection) -> R<Map<String, Value>> {
     let mut tables = Map::new();
     {
-        for table in ["customers", "services", "jobs", "invoices", "payments", "notes", "expenses"] {
+        for table in ["customers", "services", "jobs", "invoices", "payments", "notes", "expenses", "service_addons"] {
             let mut st = conn.prepare(&format!("SELECT * FROM {table}")).map_err(s)?;
             // Signatures and images are left out.
             let cols: Vec<(usize, String)> = st.column_names().iter().enumerate()

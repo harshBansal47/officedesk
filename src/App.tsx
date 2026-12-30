@@ -226,8 +226,7 @@ export default function App() {
                   strokeWidth="2"
                 >
                   <path d={icons[t]} />
-                </svg>
-                {t}
+                </svg>{t === "Today" ? "Dashboard" : t}
               </button>
             ))}
           </div>
@@ -250,7 +249,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {tab === "Today" && <Today data={data} go={go} />}
+        {tab === "Today" && <Today data={data} run={run} go={go} />}
         {tab === "Money" && <Money run={run} currency={data.biz.currency} locale={data.biz.locale} />}
         <div hidden={tab !== "Invoices"}>
           <Invoices
@@ -266,7 +265,7 @@ export default function App() {
         </div>
 
         <div hidden={tab !== "Jobs"}>
-          <Jobs onBilled={(view: number) => { setTab("Invoices"); setPreset((p) => ({ n: p.n + 1, tab: "Invoices", cust: "", view })); }}
+          <Jobs onGenerated={() => go("Today")} onBilled={(view: number) => { setTab("Invoices"); setPreset((p) => ({ n: p.n + 1, tab: "Invoices", cust: "", view })); }}
             preset={preset}
             customers={data.customers}
             services={data.services}
