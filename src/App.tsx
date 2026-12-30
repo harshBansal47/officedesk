@@ -1,4 +1,3 @@
-import { Money } from "./CRM";
 import TopBar from "./TopBar";
 import Today from "./Today";
 import SheetsSync from "./SheetsSync";
@@ -32,7 +31,7 @@ const cents = (v: unknown) => {
     throw new Error("Enter an amount of 0 or more.");
   return Math.round(n * 100);
 };
-const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Money", "Settings"] as const;
+const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Settings"] as const;
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Today");
@@ -129,8 +128,7 @@ export default function App() {
       }
       if (e.key === "n") {
         e.preventDefault();
-        setTab("Invoices");
-        setNewSignal((n) => n + 1);
+        go("Jobs");
       }
     };
     addEventListener("keydown", key);
@@ -184,12 +182,11 @@ export default function App() {
   );
 
   const groups = [
-    ["Work", ["Today", "Jobs", "Invoices", "Money"]],
+    ["Work", ["Today", "Jobs", "Invoices"]],
     ["Directory", ["Customers", "Services"]],
     ["System", ["Settings"]],
   ] as const;
   const icons = {
-    Money: "M12 3v18M17 7c-2-3-10-3-10 1s10 3 10 8-8 4-10 1",
     Today: "M3 11l9-8 9 8M5 10v11h14V10",
     Invoices: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
     Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-5",
@@ -233,7 +230,7 @@ export default function App() {
           </div>
         ))}
         <p className="text-xs text-(--muted)">
-          Ctrl/⌘+N: new invoice
+          Ctrl/⌘+N: new job
           <br />
           Ctrl/⌘+K: find customer
         </p>
@@ -252,7 +249,6 @@ export default function App() {
           </div>
         )}
         {tab === "Today" && <Today data={data} run={run} go={go} />}
-        {tab === "Money" && <Money run={run} currency={data.biz.currency} locale={data.biz.locale} />}
         <div hidden={tab !== "Invoices"}>
           <Invoices
             customers={data.customers}

@@ -66,16 +66,10 @@ export default function Invoices({ only,
   useEffect(() => {
     if (biz.signature_data) setIncludeSignature(true);
   }, [biz.signature_data]);
-  useEffect(() => {
-    if (newSignal) setMode("new");
-  }, [newSignal]);
 
   useDirty("invoice", lines.length > 0);
   useEffect(() => {
-    if (preset.tab !== "Invoices") return;
-    if (preset.view) { setMode(preset.view); return; }
-    if (preset.cust) setCust(preset.cust);
-    setMode("new");
+    if (preset.tab === "Invoices") setMode(preset.view ?? "list");
   }, [preset]);
   const discard = async () => {
     if (
@@ -173,61 +167,7 @@ export default function Invoices({ only,
             Print or save PDF
           </button>
         </PageHead>
-        <form
-          key={view.paid}
-          className="no-print card mb-4 flex flex-wrap items-center gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const amount = Math.round(
-              Number(new FormData(e.currentTarget).get("amount")) * 100,
-            );
-            once(async () => {
-              const done = await q(
-                "UPDATE invoices SET paid=paid+? WHERE id=? AND ?>0 AND paid+?<=total RETURNING id",
-                [amount, view.id, amount, amount],
-              );
-              if (!done.length)
-                throw new Error(
-                  "Enter an amount above 0 and no more than the balance.",
-                );
-            }, "Payment added.");
-          }}
-        >
-          <Badge status={status(view)} />
-          {!view.voided_at && view.paid === 0 && <button type="button" className="ghost" onClick={async () => {
-            if (await ask("Void this invoice? It stays on record and cannot be reopened. A linked job can then be billed again."))
-              once(() => q("UPDATE invoices SET voided_at=datetime('now','localtime'), job_id=NULL WHERE id=? AND paid=0", [view.id]), "Invoice voided.");
-          }}>Void invoice</button>}
-          <Payments id={view.id} paid={view.paid} />
-          <strong>{money(view.total - view.paid, viewCurrency, viewLocale)} due</strong>
-          {biz.signature_data && <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(view.show_signature)} onChange={(e) => run(() => q("UPDATE invoices SET show_signature=? WHERE id=?", [e.target.checked ? 1 : 0, view.id]), "Invoice signature preference saved.")} />Show authorized signature</label>}
-          {!view.voided_at && view.paid < view.total && (
-            <>
-              <button type="button" disabled={saving} onClick={async () => {
-                if (await ask(`Record the full balance of ${money(view.total - view.paid, viewCurrency, viewLocale)} as paid?`))
-                  once(() => q("UPDATE invoices SET paid=total WHERE id=?", [view.id]), "Marked as paid.");
-              }}>Mark paid</button>
-              <label className="ml-auto">
-                New payment amount ({viewCurrency}){" "}
-                <input
-                  name="amount"
-                  type="number"
-                  min="0.01"
-                  max={(view.total - view.paid) / 100}
-                  step="0.01"
-                  required
-                  className="w-28"
-                />
-              </label>
-              <button disabled={saving}>Add payment</button>
-            </>
-          )}
-          <p className="w-full text-xs text-(--muted)">
-            Adds to the paid total. Individual payments are not kept as a
-            history.
-          </p>
-        </form>
-        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">{view.voided_at && <p className="text-3xl font-bold">VOID</p>}
+        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">{view.voided_at && <p className="text-3xl font-bold">CANCELLED</p>}
           <header className="mb-7 flex items-start justify-between gap-6 border-b border-slate-200 pb-5">
             <div className="flex min-w-0 items-start gap-4">
               {biz.logo_data && <img src={biz.logo_data} alt={`${biz.name || "Business"} logo`} className="max-h-20 max-w-28 shrink-0 object-contain" />}
@@ -247,7 +187,6 @@ export default function Invoices({ only,
             <div className="shrink-0 text-right">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Invoice</p>
               <h2 className="mt-1 text-3xl font-bold tracking-tight">#{String(view.id).padStart(4, "0")}</h2>
-              <div className="mt-2"><Badge status={status(view)} /></div>
             </div>
           </header>
           <div className="mb-7 grid gap-6 border-b border-slate-200 pb-6 sm:grid-cols-2">
@@ -292,8 +231,6 @@ export default function Invoices({ only,
             {Number(view.tax) > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.tax_name || "Tax"}{Number(view.tax_rate) > 0 ? ` (${Number(view.tax_rate)}%)` : ""}</span><span className="tabular-nums">{money(view.tax, viewCurrency, viewLocale)}</span></p>}
             {viewExtra > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.extra_charge_label || "Additional charges"}</span><span className="tabular-nums">{money(viewExtra, viewCurrency, viewLocale)}</span></p>}
             <p className="flex justify-between gap-4 border-t border-slate-300 pt-2 text-lg font-bold"><span>Total</span><span className="tabular-nums">{money(view.total, viewCurrency, viewLocale)}</span></p>
-            {Number(view.paid) > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">Amount paid</span><span className="tabular-nums">{money(view.paid, viewCurrency, viewLocale)}</span></p>}
-            <p className="flex justify-between gap-4 font-semibold"><span>Balance due</span><span className="tabular-nums">{money(view.total - view.paid, viewCurrency, viewLocale)}</span></p>
           </section>
           <footer className="mt-10 grid gap-7 border-t border-slate-200 pt-5 sm:grid-cols-[1fr_auto]">
             <div className="space-y-3 text-sm">
@@ -410,18 +347,7 @@ export default function Invoices({ only,
     );
 
   const live = invoices.filter((v) => !v.voided_at);
-  const shown = invoices.filter(
-    (v) =>
-      (filter === "All" || status(v) === filter) &&
-      `${v.id} ${customerName(v.customer)}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-  const metrics = [
-    ["Total billed", money(live.reduce((t, v) => t + v.total, 0), biz.currency || "USD", biz.locale || "en-US")],
-    ["Outstanding", money(live.reduce((t, v) => t + v.total - v.paid, 0), biz.currency || "USD", biz.locale || "en-US")],
-    ["Open invoices", live.filter((v) => status(v) !== "Paid").length],
-  ];
+  const shown = invoices.filter((v) => `${v.id} ${v.customer}`.toLowerCase().includes(search.toLowerCase()));
   const printable = shown.filter((v) => !v.voided_at);
   if (bulk)
     return (
@@ -429,103 +355,15 @@ export default function Invoices({ only,
         {printable.map((d) => <div key={d.id} className="sheet"><Invoices only={d.id} customers={customers} services={services} invoices={invoices} biz={biz} loading={false} newSignal={0} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
       </BulkPrint>
     );
-
-  return (
-    <>
-      <PageHead crumb="Work / Invoices" title="Invoices">
-        {printable.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({printable.length})</button>}
-        <button onClick={() => setMode("new")}>
-          {lines.length ? "Resume draft" : "New invoice"}
-        </button>
-      </PageHead>
-      {loading ? (
-        <div className="card animate-pulse">Loading invoices…</div>
-      ) : (
-        <>
-          <div className="mb-4 grid grid-cols-3 gap-3">
-            {metrics.map(([label, value]) => (
-              <div key={label} className="card">
-                <p className="text-xs text-(--muted)">{label}</p>
-                <p className="text-xl font-semibold">{value}</p>
-              </div>
-            ))}
-          </div>
-          <Filters
-            search={search}
-            onSearch={setSearch}
-            options={["All", "Unpaid", "Partially paid", "Overdue", "Paid"]}
-            value={filter}
-            onChange={setFilter}
-          />
-          {shown.length ? (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <th>No.</th>
-                  <th>Customer</th>
-                  <th>Issued</th>
-                  <th>Due</th>
-                  <th>Status</th>
-                  <th>Total</th>
-                  <th>Balance</th>
-                  <th><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((v) => (
-                  <tr
-                    key={v.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Open invoice ${v.id}`}
-                    className="cursor-pointer hover:bg-(--canvas) focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
-                    onClick={() => setMode(v.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setMode(v.id);
-                      }
-                    }}
-                  >
-                    <td>
-                      <span className="font-semibold">#{String(v.id).padStart(4, "0")}</span>
-                    </td>
-                    <td>{customerName(v.customer)}</td>
-                    <td>{v.date}</td>
-                    <td>{v.due_date || "—"}</td>
-                    <td>
-                      <Badge status={status(v)} />
-                    </td>
-                    <td>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</td>
-                    <td>{money(v.total - v.paid, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="ghost inline-flex items-center gap-1"
-                        aria-label={`Open invoice ${v.id}`}
-                        title="Open invoice"
-                        onClick={(e) => { e.stopPropagation(); setMode(v.id); }}
-                      >
-                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M14 3h7v7M21 3l-9 9" />
-                          <path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
-                        </svg>
-                        <span className="hidden sm:inline">Open</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <Empty>
-              {invoices.length
-                ? "No invoices match this search."
-                : "No invoices yet. Add a customer and a service, then choose New invoice."}
-            </Empty>
-          )}
-        </>
-      )}
-    </>
-  );
+  return <>
+    <PageHead crumb="Work / Invoices" title="Invoices">
+      {printable.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({printable.length})</button>}
+    </PageHead>
+    <p className="mb-3 text-(--muted)">Invoices are created automatically with each job.</p>
+    <input aria-label="Search invoices" placeholder="Search customer, phone or number" className="mb-3 w-72" value={search} onChange={(e) => setSearch(e.target.value)} />
+    {shown.length ? <div className="card">{shown.map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
+      <span className="flex-1">{customerName(v.customer)}<small>Invoice {v.id}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>
+      <span>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</span></button>)}</div>
+      : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Create a job and its invoice appears here."}</Empty>}
+  </>;
 }

@@ -116,10 +116,19 @@ CREATE TABLE service_addons(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL,
 PRAGMA user_version = 8;
 COMMIT;";
 
+const V9: &str = "
+BEGIN;
+INSERT INTO invoices(job_id,customer_id,customer,items,tax,total,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) SELECT t.id,t.customer_id,t.customer,t.items,CAST(ROUND(t.sub*b.tax_rate/100.0) AS INTEGER),CAST(t.sub+ROUND(t.sub*b.tax_rate/100.0) AS INTEGER),COALESCE(NULLIF(b.tax_name,''),'Tax'),b.tax_rate,COALESCE(NULLIF(b.currency,''),'USD'),COALESCE(NULLIF(b.locale,''),'en-US'),COALESCE(b.payment_instructions,''),COALESCE(b.terms,''),COALESCE(b.signature_data,'')<>'' FROM (SELECT j.*, (SELECT COALESCE(SUM(ROUND(json_extract(value,'$.qty')*json_extract(value,'$.price'))),0) FROM json_each(j.items)) AS sub FROM jobs j WHERE j.status<>'Cancelled' AND NOT EXISTS(SELECT 1 FROM invoices i WHERE i.job_id=j.id)) t, (SELECT * FROM business LIMIT 1) b;
+CREATE TRIGGER job_receipt AFTER INSERT ON jobs BEGIN INSERT INTO invoices(job_id,customer_id,customer,items,tax,total,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) SELECT NEW.id,NEW.customer_id,NEW.customer,NEW.items,CAST(ROUND(t.sub*b.tax_rate/100.0) AS INTEGER),CAST(t.sub+ROUND(t.sub*b.tax_rate/100.0) AS INTEGER),COALESCE(NULLIF(b.tax_name,''),'Tax'),b.tax_rate,COALESCE(NULLIF(b.currency,''),'USD'),COALESCE(NULLIF(b.locale,''),'en-US'),COALESCE(b.payment_instructions,''),COALESCE(b.terms,''),COALESCE(b.signature_data,'')<>'' FROM (SELECT (SELECT COALESCE(SUM(ROUND(json_extract(value,'$.qty')*json_extract(value,'$.price'))),0) FROM json_each(NEW.items)) AS sub) t, (SELECT * FROM business LIMIT 1) b; END;
+CREATE TRIGGER job_receipt_update AFTER UPDATE OF items ON jobs BEGIN UPDATE invoices SET items=NEW.items, tax=CAST(ROUND((SELECT COALESCE(SUM(ROUND(json_extract(value,'$.qty')*json_extract(value,'$.price'))),0) FROM json_each(NEW.items))*tax_rate/100.0) AS INTEGER), total=CAST((SELECT COALESCE(SUM(ROUND(json_extract(value,'$.qty')*json_extract(value,'$.price'))),0) FROM json_each(NEW.items))+ROUND((SELECT COALESCE(SUM(ROUND(json_extract(value,'$.qty')*json_extract(value,'$.price'))),0) FROM json_each(NEW.items))*tax_rate/100.0) AS INTEGER) WHERE job_id=NEW.id; END;
+CREATE TRIGGER job_cancel AFTER UPDATE OF status ON jobs BEGIN UPDATE invoices SET voided_at=CASE WHEN NEW.status='Cancelled' THEN datetime('now','localtime') ELSE '' END WHERE job_id=NEW.id; END;
+PRAGMA user_version = 9;
+COMMIT;";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 8 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > 9 { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
     if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
@@ -128,6 +137,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 5 { c.execute_batch(V6).map_err(s)?; }
     if version(c)? == 6 { c.execute_batch(V7).map_err(s)?; }
     if version(c)? == 7 { c.execute_batch(V8).map_err(s)?; }
+    if version(c)? == 8 { c.execute_batch(V9).map_err(s)?; }
     Ok(())
 }
 
@@ -212,7 +222,7 @@ fn validate(path: &str) -> R<()> {
         "SELECT id,name,price FROM services", "SELECT id,date,customer,items,tax,total,paid FROM invoices"] {
         c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
-    if check != "ok" || !(1..=8).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
+    if check != "ok" || !(1..=9).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
     Ok(())
 }
 

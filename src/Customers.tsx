@@ -79,25 +79,21 @@ export default function Customers({ preset,
             >
               New job
             </button>
-            <button onClick={() => start("Invoices", String(c.id))}>
-              New invoice
-            </button>
           </PageHead>
           <div className="card mb-3">
             {[c.company, c.phone, c.email, c.address].filter(Boolean).join(" · ") ||
               "No contact details yet."}
           </div>
           <div className="card">
-            <h3 className="font-semibold">Invoices and jobs</h3>
+            <h3 className="font-semibold">History</h3>
             {related(invoices).filter((v) => !v.voided_at).map((v) => (
               <p key={`i${v.id}`}>
-                Invoice {v.id}, {v.date}: $
-                {((v.total - v.paid) / 100).toFixed(2)} due
+                Invoice {v.id}, {v.date}: ${(v.total / 100).toFixed(2)}
               </p>
             ))}
             {related(jobs).map((j) => (
               <p key={`j${j.id}`}>
-                Job {j.id}, {j.date}: {j.invoice_id ? "billed" : "not billed"}
+                Job {j.id}, {j.date}: {j.status === "Completed" ? "Done" : j.status || "New"}
               </p>
             ))}
             {!related(invoices).length && !related(jobs).length && (

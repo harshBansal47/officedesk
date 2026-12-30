@@ -108,24 +108,6 @@ export default function Jobs({ onGenerated, only,
       : "No tasks";
   };
 
-  const bill = async () => {
-    if (busy || !(await ask("Mark this job completed and create its invoice? Quantity and price will be locked."))) return;
-    let invoiceId = 0;
-    setBusy(true);
-    const ok = await run(async () => {
-      const lines = items.map(({ tasks, tasksInitialized, ...line }) => line);
-      const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price), 0);
-      const tax = Math.round((sub * taxRate) / 100);
-      const [row] = await q(
-        "INSERT INTO invoices(customer,items,tax,total,job_id,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
-        [job!.customer, JSON.stringify(lines), tax, sub + tax, job!.id, biz.tax_name || "Tax", taxRate || 0, biz.currency || "USD", biz.locale || "en-US", biz.payment_instructions || "", biz.terms || "", biz.signature_data ? 1 : 0],
-      );
-      invoiceId = row.id;
-      await q("UPDATE jobs SET status='Completed', completed_at=CASE WHEN completed_at='' THEN ? ELSE completed_at END WHERE id=?", [new Date().toISOString(), job!.id]);
-    }, "Invoice created.");
-    setBusy(false);
-    if (ok) { setOpenId(null); onBilled(invoiceId); }
-  };
   const repeat = () =>
     once(async () => {
       const lines = items.map((item) => ({
@@ -195,13 +177,8 @@ export default function Jobs({ onGenerated, only,
           </button>
           <button className="ghost" disabled={busy} onClick={repeat}>Repeat job</button>
           {tasksInJob.some((x) => taskState(x) === "Pending") && <button className="ghost" disabled={busy} onClick={markAll}>Mark all done</button>}
-          {job.invoice_id ? (
-            <span className="p-2">Billed on invoice {job.invoice_id}</span>
-          ) : (
-            <button disabled={busy} onClick={bill}>
-              {busy ? "Working…" : "Complete and bill"}
-            </button>
-          )}
+          {["Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((st) => <button key={st} disabled={busy} className={`pill ${(job.status || "Created") === st ? "" : "ghost"}`}
+            onClick={() => once(() => q("UPDATE jobs SET status=?, completed_at=CASE WHEN ?='Completed' THEN ? ELSE completed_at END WHERE id=?", [st, st, new Date().toISOString(), job.id]), `Marked ${st}.`)}>{st === "Created" ? "New" : st === "Completed" ? "Done" : st}</button>)}
         </div>
         <article className="work-order card mx-auto w-full max-w-4xl bg-white text-slate-900">
           <header className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row">
@@ -279,7 +256,7 @@ export default function Jobs({ onGenerated, only,
             onChange={setFilter}
           />
           <table className="w-full">
-            <thead><tr><th>Job</th><th>Created</th><th>Customer</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th>Invoice</th><th /></tr></thead>
+            <thead><tr><th>Job</th><th>Created</th><th>Customer</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th /></tr></thead>
             <tbody>
               {shown.map((j) => (
                 <tr key={j.id}>
@@ -289,7 +266,6 @@ export default function Jobs({ onGenerated, only,
                   <td><Badge status={j.status || "Created"} /></td>
                   <td>{j.scheduled_at ? j.scheduled_at.replace("T", " ") : "—"}</td>
                   <td>{progress(JSON.parse(j.items))}</td>
-                  <td>{j.invoice_id ? <><span>#{String(j.invoice_id).padStart(4, "0")} </span><Badge status={j.invoice_paid >= j.invoice_total ? "Paid" : j.invoice_paid > 0 ? "Partial" : "Unpaid"} /></> : "Not billed"}</td>
                   <td>
                     <button onClick={() => setOpenId(j.id)}>Open</button>
                   </td>
