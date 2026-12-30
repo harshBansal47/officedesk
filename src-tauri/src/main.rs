@@ -125,10 +125,18 @@ CREATE TRIGGER job_cancel AFTER UPDATE OF status ON jobs BEGIN UPDATE invoices S
 PRAGMA user_version = 9;
 COMMIT;";
 
+const V10: &str = "
+BEGIN;
+CREATE TABLE technicians(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', signature_data TEXT NOT NULL DEFAULT '');
+ALTER TABLE jobs ADD COLUMN technician_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL;
+UPDATE jobs SET technician_id=(SELECT id FROM technicians WHERE lower(trim(name))=lower(trim(jobs.assigned_technician)) ORDER BY id LIMIT 1) WHERE trim(assigned_technician)<>'';
+PRAGMA user_version = 10;
+COMMIT;";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 9 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > 10 { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
     if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
@@ -138,6 +146,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 6 { c.execute_batch(V7).map_err(s)?; }
     if version(c)? == 7 { c.execute_batch(V8).map_err(s)?; }
     if version(c)? == 8 { c.execute_batch(V9).map_err(s)?; }
+    if version(c)? == 9 { c.execute_batch(V10).map_err(s)?; }
     Ok(())
 }
 
