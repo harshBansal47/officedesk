@@ -23,7 +23,28 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   useDirty("newjob", lines.length > 0 || !!c.phone);
-  useEffect(() => { q("SELECT * FROM service_addons").then(setAddons).catch(() => setAddons([])); }, [services]);
+  useEffect(() => {
+    let current = true;
+    q("SELECT * FROM service_addons").then((rows) => { if (current) setAddons(rows); }).catch(() => { if (current) setAddons([]); });
+    return () => { current = false; };
+  }, [services]);
+  useEffect(() => {
+    setLines((current) => current.map((line) => {
+      const service = services.find((candidate) => String(candidate.id) === String(line.serviceId));
+      if (!service) return line;
+      const currentTasks = (Array.isArray(line.tasks) ? line.tasks : []) as Row[];
+      const refreshedTasks = parseTasks(service.checklist).map((task) => {
+        const previous = currentTasks.find((entry) => String(entry.text).trim() === task.text.trim());
+        return { text: task.text, on: previous ? Boolean(previous.on) : task.on };
+      });
+      const refreshedAddons = addons.filter((addon) => String(addon.service_id) === String(service.id)).map((addon) => {
+        const previous = ((line.addons || []) as Row[]).find((entry) => entry.name === addon.name);
+        return { name: addon.name, price: addon.price, on: Boolean(previous?.on) };
+      });
+      return { ...line, name: service.name, unit: service.unit || "", price: line.priceOverridden ? line.price : service.price,
+        tasks: line.tasksEdited ? currentTasks : refreshedTasks, addons: refreshedAddons };
+    }));
+  }, [services, addons]);
 
   const chosen = customers.find((x) => String(x.id) === custId);
   const digits = c.phone.replace(/\D/g, "");
@@ -41,20 +62,21 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   };
   const add = (s: Row) => {
     rememberService(s.id);
-    setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist),
+    setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist),
       addons: addons.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]);
   };
   // A service created from this screen is added once its details and add-ons have loaded.
   useEffect(() => {
     const s = services.find((x) => x.id === pending);
     if (s) q("SELECT * FROM service_addons").then((rows) => { setAddons(rows); setPending(null); rememberService(s.id);
-      setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]); });
+      setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]); });
   }, [pending, services]);
   const edit = (i: number, change: Row) => setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
   const sameAsLast = () => {
     const previous = JSON.parse(last!.items) as Row[];
     setLines(previous.map((line) => ({
-      key: id(), name: line.name, price: line.price, unit: line.unit || "", qty: Number(line.qty) || 1,
+      key: id(), serviceId: line.serviceId, priceOverridden: true, tasksEdited: true,
+      name: line.name, price: line.price, unit: line.unit || "", qty: Number(line.qty) || 1,
       addons: [], tasks: ((line.tasks ?? []) as Row[]).map((task) => ({ text: String(task.text ?? ""), on: true })),
     })));
   };
@@ -92,7 +114,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         }
       }
       const items = lines.flatMap((l) => [
-        { key: id(), name: l.name, price: l.price, unit: l.unit, qty: l.qty, tasksInitialized: true,
+        { key: id(), serviceId: l.serviceId, name: l.name, price: l.price, unit: l.unit, qty: l.qty, tasksInitialized: true,
           tasks: (l.tasks as Row[]).filter((t) => t.on && t.text.trim()).map((t) => ({ key: id(), text: t.text.trim(), state: "Pending", done: false })) },
         ...(l.addons as Row[]).filter((a) => a.on).map((a) => ({ key: id(), name: `${l.name}: ${a.name}`, price: a.price, qty: 1, tasksInitialized: true, tasks: [] })),
       ]);
@@ -140,7 +162,11 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           <label className="mt-2 flex items-center gap-2 text-sm text-(--muted)">{l.unit ? `Price per ${l.unit}` : "Fixed price"}
             <input key={`price-${l.price}`} aria-label={`${l.unit ? `Price per ${l.unit}` : "Fixed price"} for ${l.name}`} type="number" min="0" step="0.01" className="w-28 text-(--ink)" defaultValue={(l.price / 100).toFixed(2)} onBlur={(event) => {
               const amount = Number(event.currentTarget.value);
-              if (Number.isFinite(amount) && amount >= 0) edit(i, { price: Math.round(amount * 100) });
+              if (Number.isFinite(amount) && amount >= 0) {
+                const nextPrice = Math.round(amount * 100);
+                const catalogPrice = Number(services.find((service) => String(service.id) === String(l.serviceId))?.price ?? l.price);
+                edit(i, { price: nextPrice, priceOverridden: nextPrice !== catalogPrice });
+              }
               else event.currentTarget.value = (l.price / 100).toFixed(2);
             }} />
             <span className="text-xs">{l.unit ? "per unit" : "for this job"}</span>
@@ -148,10 +174,10 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           <details className="mt-2 rounded border border-(--line) px-2 py-1.5">
             <summary className="cursor-pointer text-sm font-medium">Checklist · {(l.tasks as Row[]).filter((task) => task.on).length} selected <span className="font-normal text-(--muted)">(optional edits)</span></summary>
             <div className="mt-2 border-t border-(--line) pt-2">
-              {(l.tasks as Row[]).map((t, n) => <label key={n} className="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" checked={t.on} onChange={() => edit(i, { tasks: l.tasks.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />{t.text}</label>)}
+              {(l.tasks as Row[]).map((t, n) => <label key={n} className="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" checked={t.on} onChange={() => edit(i, { tasksEdited: true, tasks: l.tasks.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />{t.text}</label>)}
               <input aria-label={`Add a task for ${l.name}`} className="mt-2 w-full" placeholder="Add a special task if needed, then press Enter" onKeyDown={(e) => {
                 const text = e.currentTarget.value.trim();
-                if (e.key === "Enter" && text) { e.preventDefault(); edit(i, { tasks: [...l.tasks, { text, on: true }] }); e.currentTarget.value = ""; }
+                if (e.key === "Enter" && text) { e.preventDefault(); edit(i, { tasksEdited: true, tasks: [...l.tasks, { text, on: true }] }); e.currentTarget.value = ""; }
               }} />
             </div>
           </details>
