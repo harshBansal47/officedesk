@@ -145,12 +145,20 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       </section>
       </div>
       <aside className="card summary flex flex-col gap-3">
-        <h3 className="font-semibold">Summary</h3>
+        <h3 className="font-semibold">Review job</h3>
         {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name}{l.unit ? ` × ${l.qty}` : ""}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price : 0), 0))}</span></p>)}
-        {!lines.length && <p className="text-(--muted)">Tap a service to start.</p>}
+        {!lines.length && <p className="text-(--muted)">Choose a service to start.</p>}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-(--line) pt-3 text-sm">
+          <dt className="text-(--muted)">Customer</dt><dd className="text-right font-medium">{chosen?.name || c.name.trim() || (c.phone.trim() ? "New customer" : "Choose customer")}</dd>
+          <dt className="text-(--muted)">Services</dt><dd className="text-right">{lines.length}</dd>
+          <dt className="text-(--muted)">Checklist</dt><dd className="text-right">{lines.reduce((count, line) => count + line.tasks.filter((task: Row) => task.on && task.text.trim()).length, 0)} tasks</dd>
+          <dt className="text-(--muted)">Schedule</dt><dd className="text-right">{when ? when.replace("T", " ") : "Not scheduled"}</dd>
+        </dl>
         <label>When (optional) <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
+        <div className="border-t border-(--line) pt-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><span>{money(sub)}</span></p>{taxRate > 0 && <p className="mt-1 flex justify-between text-(--muted)"><span>{biz.tax_name || "Tax"} ({taxRate}%)</span><span>{money(total - sub)}</span></p>}</div>
         <strong className="border-t border-(--line) pt-2 text-xl">Total {money(total)}</strong>
-        <button className="cta big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>Generate job</button>
+        <p className="text-xs text-(--muted)">An invoice is created with the job. Payment can be recorded later.</p>
+        <button className="cta big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create job & invoice"}</button>
       </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}
     </div>

@@ -199,3 +199,7 @@ tbody tr:hover { background: var(--brand-soft); }
 .avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
 .split > .summary { position: sticky; top: 60px; }
+@media (max-width: 760px) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .split > .summary { position: static; }
+}
