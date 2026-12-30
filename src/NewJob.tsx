@@ -127,7 +127,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         <h3 className="mb-2 font-semibold">2. Services</h3>
         {services.length > 5 && <input aria-label="Search services" className="mb-2 w-full" placeholder="Find a service…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} />}
         <div className="flex flex-wrap gap-2">
-          {visibleServices.map((s) => <button key={s.id} className="ghost" onClick={() => add(s)}>{favorites.includes(String(s.id)) ? "★ " : recent.includes(String(s.id)) ? "Recent · " : "+ "}{s.name}</button>)}
+          {visibleServices.map((s) => <button key={s.id} className="ghost" onClick={() => add(s)}>{favorites.includes(String(s.id)) ? "★ " : recent.includes(String(s.id)) ? "Recent · " : "+ "}{s.name} · {money(s.price)}{s.unit ? ` / ${s.unit}` : " fixed"}</button>)}
           {!visibleServices.length && <p className="text-sm text-(--muted)">No matching services.</p>}
           {!serviceSearch.trim() && filteredServices.length > 8 && <button className="ghost" onClick={() => setShowAllServices((current) => !current)}>{showAllServices ? "Show less" : `Show all ${filteredServices.length}`}</button>}
           <button onClick={() => setNewService(true)}>New service</button>
@@ -137,6 +137,14 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
             {l.unit && <label>Number of {l.unit} <input type="number" min="0" step="any" className="w-24" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(0, Number(e.target.value)) })} /></label>}
             <span>{money(Math.round(l.qty * l.price))}</span>
             <button className="ghost" aria-label={`Remove ${l.name}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></div>
+          <label className="mt-2 flex items-center gap-2 text-sm text-(--muted)">{l.unit ? `Price per ${l.unit}` : "Fixed price"}
+            <input key={`price-${l.price}`} aria-label={`${l.unit ? `Price per ${l.unit}` : "Fixed price"} for ${l.name}`} type="number" min="0" step="0.01" className="w-28 text-(--ink)" defaultValue={(l.price / 100).toFixed(2)} onBlur={(event) => {
+              const amount = Number(event.currentTarget.value);
+              if (Number.isFinite(amount) && amount >= 0) edit(i, { price: Math.round(amount * 100) });
+              else event.currentTarget.value = (l.price / 100).toFixed(2);
+            }} />
+            <span className="text-xs">{l.unit ? "per unit" : "for this job"}</span>
+          </label>
           <details className="mt-2 rounded border border-(--line) px-2 py-1.5">
             <summary className="cursor-pointer text-sm font-medium">Checklist · {(l.tasks as Row[]).filter((task) => task.on).length} selected <span className="font-normal text-(--muted)">(optional edits)</span></summary>
             <div className="mt-2 border-t border-(--line) pt-2">
