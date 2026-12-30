@@ -1,3 +1,4 @@
+import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
@@ -5,6 +6,7 @@ import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker, 
 
 type Row = Record<string, any>;
 type Props = {
+  only?: number;
   customers: Row[];
   services: Row[];
   invoices: Row[];
@@ -38,7 +40,7 @@ function Payments({ id, paid }: { id: number; paid: number }) {
   return rows.length ? <p className="order-last w-full text-xs text-(--muted)">Payments: {rows.map((r) => `${r.date}: ${(r.amount / 100).toFixed(2)}`).join(" · ")}</p> : null;
 }
 
-export default function Invoices({
+export default function Invoices({ only,
   customers,
   services,
   invoices,
@@ -48,7 +50,8 @@ export default function Invoices({
   preset,
   run,
 }: Props) {
-  const [mode, setMode] = useState<"list" | "new" | number>("list");
+  const [mode, setMode] = useState<"list" | "new" | number>(only ?? "list");
+  const [bulk, setBulk] = useState(false);
   const [cust, setCust] = useState("");
   const [lines, setLines] = useState<Row[]>([]);
   const [search, setSearch] = useState("");
@@ -419,9 +422,18 @@ export default function Invoices({
     ["Outstanding", money(live.reduce((t, v) => t + v.total - v.paid, 0), biz.currency || "USD", biz.locale || "en-US")],
     ["Open invoices", live.filter((v) => status(v) !== "Paid").length],
   ];
+  const printable = shown.filter((v) => !v.voided_at);
+  if (bulk)
+    return (
+      <BulkPrint title="Invoices" count={printable.length} run={run} onBack={() => setBulk(false)}>
+        {printable.map((d) => <div key={d.id} className="sheet"><Invoices only={d.id} customers={customers} services={services} invoices={invoices} biz={biz} loading={false} newSignal={0} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
+      </BulkPrint>
+    );
+
   return (
     <>
       <PageHead crumb="Work / Invoices" title="Invoices">
+        {printable.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({printable.length})</button>}
         <button onClick={() => setMode("new")}>
           {lines.length ? "Resume draft" : "New invoice"}
         </button>

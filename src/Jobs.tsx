@@ -1,3 +1,4 @@
+import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker,  Empty, Filters, PageHead, useDirty } from "./ui";
@@ -5,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
 type Props = {
+  only?: number;
   customers: Row[];
   services: Row[];
   jobs: Row[];
@@ -41,7 +43,7 @@ const formatMoney = (cents: number, currency = "USD", locale = "en-US") => {
   catch { return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100); }
 };
 
-export default function Jobs({
+export default function Jobs({ only,
   customers,
   services,
   jobs,
@@ -51,7 +53,8 @@ export default function Jobs({
   preset,
   onBilled,
 }: Props) {
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(only ?? null);
+  const [bulk, setBulk] = useState(false);
   const [cust, setCust] = useState("");
   const [picked, setPicked] = useState<Row[]>([]);
   const [search, setSearch] = useState("");
@@ -284,9 +287,17 @@ export default function Jobs({
         .includes(search.toLowerCase()),
   );
 
+  if (bulk)
+    return (
+      <BulkPrint title="Jobs" count={shown.length} run={run} onBack={() => setBulk(false)}>
+        {shown.map((d) => <div key={d.id} className="sheet"><Jobs only={d.id} customers={customers} services={services} jobs={jobs} taxRate={taxRate} biz={biz} onBilled={onBilled} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
+      </BulkPrint>
+    );
+
   return (
     <>
       <PageHead crumb="Work / Jobs" title={creating ? "New job" : "Jobs"}>
+        {shown.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({shown.length})</button>}
         <button
           className={creating ? "ghost" : ""}
           onClick={() => setCreating(!creating)}

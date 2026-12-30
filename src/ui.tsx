@@ -154,7 +154,8 @@ export const Filters = (p: {
 export const dirtyKeys = new Set<string>();
 export function useDirty(key: string, dirty: boolean) {
   useEffect(() => {
-    if (dirty) dirtyKeys.add(key);
+    if (!dirty) return;
+    dirtyKeys.add(key);
     return () => {
       dirtyKeys.delete(key);
     };

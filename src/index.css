@@ -173,3 +173,12 @@ tbody tr:hover { background: var(--brand-soft); }
 .row { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; background: none; color: var(--ink); font-weight: 600; padding: 8px 4px; border-radius: 0; border-bottom: 1px solid var(--line); }
 .row:hover { background: var(--brand-soft); }
 .row small { display: block; font-weight: 400; color: var(--muted); }
+
+/* Bulk printing: one document per page */
+.bulk .no-print { display: none !important; }
+.sheet { margin-bottom: 24px; }
+@media print {
+  #root > div, main { display: block; height: auto; overflow: visible; }
+  .sheet { break-after: page; margin: 0; }
+  .sheet:last-child { break-after: auto; }
+}
