@@ -1,4 +1,5 @@
 import { Money } from "./CRM";
+import TopBar from "./TopBar";
 import Today from "./Today";
 import SheetsSync from "./SheetsSync";
 import { useCallback, useEffect, useState, FormEvent } from "react";
@@ -238,6 +239,7 @@ export default function App() {
         </p>
       </nav>
       <main className="min-w-0 flex-1 overflow-auto p-5 print:overflow-visible">
+        <TopBar data={data} go={go} />
         {msg && (
           <div
             role={failed ? "alert" : "status"}

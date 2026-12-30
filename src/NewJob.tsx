@@ -66,7 +66,8 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   };
 
   return (
-    <div className="max-w-3xl">
+    <div className="split mx-auto max-w-5xl">
+      <div>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">1. Customer</h3>
         {chosen ? <div className="flex items-center gap-3"><p className="flex-1 whitespace-pre-line">{customerSnapshot(chosen)}</p><button className="ghost" onClick={() => setCustId("")}>Change</button></div> : <>
@@ -97,11 +98,15 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           {l.addons.map((a: Row, n: number) => <label key={a.name + n} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={a.on} onChange={() => edit(i, { addons: l.addons.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />Add-on: {a.name} (+{money(a.price)})</label>)}
         </div>)}
       </section>
-      <section className="card sticky bottom-0 flex flex-wrap items-center gap-3">
+      </div>
+      <aside className="card summary flex flex-col gap-3">
+        <h3 className="font-semibold">Summary</h3>
+        {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name}{l.unit ? ` × ${l.qty}` : ""}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price : 0), 0))}</span></p>)}
+        {!lines.length && <p className="text-(--muted)">Tap a service to start.</p>}
         <label>When (optional) <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
-        <strong className="ml-auto text-xl">Total {money(total)}</strong>
-        <button className="big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>Generate job</button>
-      </section>
+        <strong className="border-t border-(--line) pt-2 text-xl">Total {money(total)}</strong>
+        <button className="cta big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>Generate job</button>
+      </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}
     </div>
   );

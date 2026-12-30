@@ -66,9 +66,8 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
   const [editing, setEditing] = useState<Row | null>(null);
   return <>
     <PageHead crumb="Directory / Services" title="Services"><button onClick={() => setEditing({})}>New service</button></PageHead>
-    {services.length ? <table className="w-full"><tbody>{services.map((s) => <tr key={s.id}>
-      <td>{s.name}</td><td>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</td><td>{parseTasks(s.checklist).length} tasks</td>
-      <td><button className="ghost" onClick={() => setEditing(s)}>Edit</button></td></tr>)}</tbody></table>
+    {services.length ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{services.map((s) => <button key={s.id} className="tile" onClick={() => setEditing(s)}>
+      <strong>{s.name}</strong><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span>{parseTasks(s.checklist).length} tasks, tap to edit</span></button>)}</div>
       : <Empty>No services yet. Choose New service.</Empty>}
     {editing && <ServiceDrawer service={editing} run={run} onClose={() => setEditing(null)} />}
   </>;
