@@ -64,6 +64,7 @@ export default function Today({ data, run, go }: Props) {
           {r.status !== "In Progress" && r.status !== "Completed" && r.status !== "Cancelled" && <button className="pill" onClick={() => { setPicking(null); move(r, "In Progress"); }}>Start job</button>}
           {r.status === "In Progress" && <button className="pill" onClick={() => { setPicking(null); move(r, "Completed"); }}>Complete job</button>}
           <button className="pill ghost" onClick={() => go("Jobs", { open: r.id })}>Open job</button>
+          {r.invoice_id && <button className="pill ghost" onClick={() => go("Invoices", { view: r.invoice_id })}>{r.invoice_voided_at ? "View voided invoice" : Number(r.invoice_total || 0) <= Number(r.invoice_paid || 0) ? "View paid invoice" : `Record payment · ${money(Math.max(0, Number(r.invoice_total || 0) - Number(r.invoice_paid || 0)))}`}</button>}
           <details className="relative"><summary className="pill ghost cursor-pointer list-none">More statuses</summary><div className="absolute left-0 z-10 mt-1 flex min-w-40 flex-col rounded border border-(--line) bg-white p-1 shadow">{stages.filter((st) => st.status !== (r.status || "Created")).map((st) => <button key={st.status} className="ghost" onClick={() => { setPicking(null); move(r, st.status); }}>{st.title}</button>)}</div></details>
         </div>}
       </div>)}

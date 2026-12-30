@@ -162,6 +162,8 @@ export default function Jobs({ onGenerated, only,
   const completedTasks = tasksInJob.filter((task) => taskState(task) === "Completed").length;
   const jobCustomer = job ? customerFields(job.customer) : {};
   const technicianSignature = job?.technician_profile_signature || job?.technician_signature || "";
+  const invoiceBalance = job ? Math.max(0, Number(job.invoice_total || 0) - Number(job.invoice_paid || 0)) : 0;
+  const invoiceStatus = job?.invoice_voided_at ? "Voided" : invoiceBalance === 0 ? "Paid" : Number(job?.invoice_paid || 0) > 0 ? "Partially paid" : "Unpaid";
   const saveCustomerName = (value: string) => saveJobField("customer_signature_name", value);
   const setApproval = (approved: boolean) => {
     if (approved && (!job!.customer_signature || !job!.customer_signature_name.trim())) {
@@ -183,6 +185,7 @@ export default function Jobs({ onGenerated, only,
           <button onClick={() => run(() => invoke("print_page"))}>
             Print job sheet
           </button>
+          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>{invoiceBalance > 0 ? `Record payment · ${formatMoney(invoiceBalance, biz.currency || "USD", biz.locale || "en-US")}` : `View ${invoiceStatus.toLowerCase()} invoice`}</button>}
           <button className="ghost" disabled={busy} onClick={repeat}>Repeat job</button>
           {tasksInJob.some((x) => taskState(x) === "Pending") && <button className="ghost" disabled={busy} onClick={markAll}>Mark all done</button>}
           {["Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((st) => <button key={st} disabled={busy} className={`pill ${(job.status || "Created") === st ? "" : "ghost"}`}

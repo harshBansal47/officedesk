@@ -89,7 +89,7 @@ export default function App() {
       q("SELECT * FROM invoices ORDER BY id DESC"),
       q("SELECT * FROM business"),
       q(
-        "SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC",
+        "SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC",
       ),
     ]);
     setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
