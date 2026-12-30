@@ -16,6 +16,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   const [addons, setAddons] = useState<Row[]>([]);
   const [newService, setNewService] = useState(false);
   const [serviceSearch, setServiceSearch] = useState("");
+  const [servicePickerOpen, setServicePickerOpen] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
   const [favorites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.favoriteServices") || "[]") as string[]; } catch { return []; } });
   const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.recentServices") || "[]") as string[]; } catch { return []; } });
@@ -37,10 +38,13 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         const previous = currentTasks.find((entry) => String(entry.text).trim() === task.text.trim());
         return { text: task.text, on: previous ? Boolean(previous.on) : task.on };
       });
-      const refreshedAddons = addons.filter((addon) => String(addon.service_id) === String(service.id)).map((addon) => {
-        const previous = ((line.addons || []) as Row[]).find((entry) => entry.name === addon.name);
-        return { name: addon.name, price: addon.price, on: Boolean(previous?.on) };
+      const existingAddons = (Array.isArray(line.addons) ? line.addons : []) as Row[];
+      const refreshedAddons: Row[] = addons.filter((addon) => String(addon.service_id) === String(service.id)).map((addon) => {
+        const previous = existingAddons.find((entry) => !entry.custom && entry.name === addon.name);
+        return { name: addon.name, price: previous?.priceOverridden ? previous.price : addon.price,
+          catalogPrice: addon.price, priceOverridden: Boolean(previous?.priceOverridden), qty: Number(previous?.qty) || 1, on: Boolean(previous?.on) };
       });
+      refreshedAddons.push(...existingAddons.filter((entry) => entry.custom));
       return { ...line, name: service.name, unit: service.unit || "", price: line.priceOverridden ? line.price : service.price,
         tasks: line.tasksEdited ? currentTasks : refreshedTasks, addons: refreshedAddons };
     }));
@@ -61,15 +65,20 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
     localStorage.setItem("officedesk.recentServices", JSON.stringify(next));
   };
   const add = (s: Row) => {
+    if (lines.some((line) => String(line.serviceId) === String(s.id))) {
+      setServicePickerOpen(false);
+      return;
+    }
     rememberService(s.id);
     setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist),
-      addons: addons.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]);
+      addons: addons.filter((a) => String(a.service_id) === String(s.id)).map((a) => ({ name: a.name, price: a.price, catalogPrice: a.price, priceOverridden: false, qty: 1, on: false })) }]);
+    setServicePickerOpen(false);
   };
   // A service created from this screen is added once its details and add-ons have loaded.
   useEffect(() => {
     const s = services.find((x) => x.id === pending);
     if (s) q("SELECT * FROM service_addons").then((rows) => { setAddons(rows); setPending(null); rememberService(s.id);
-      setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]); });
+      setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => String(a.service_id) === String(s.id)).map((a) => ({ name: a.name, price: a.price, catalogPrice: a.price, priceOverridden: false, qty: 1, on: false })) }]); setServicePickerOpen(false); });
   }, [pending, services]);
   const edit = (i: number, change: Row) => setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
   const sameAsLast = () => {
@@ -81,7 +90,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
     })));
   };
 
-  const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price) + l.addons.reduce((n: number, a: Row) => n + (a.on ? a.price : 0), 0), 0);
+  const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price) + l.addons.reduce((n: number, a: Row) => n + (a.on ? a.price * (Number(a.qty) || 1) : 0), 0), 0);
   const total = sub + Math.round((sub * (taxRate || 0)) / 100);
   const filteredServices = services.filter((service) => `${service.name} ${service.description || ""}`.toLowerCase().includes(serviceSearch.trim().toLowerCase()))
     .sort((a, b) => (Number(favorites.includes(String(b.id))) - Number(favorites.includes(String(a.id)))) || (Number(recent.includes(String(b.id))) - Number(recent.includes(String(a.id)))) || a.name.localeCompare(b.name));
@@ -116,7 +125,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       const items = lines.flatMap((l) => [
         { key: id(), serviceId: l.serviceId, name: l.name, price: l.price, unit: l.unit, qty: l.qty, tasksInitialized: true,
           tasks: (l.tasks as Row[]).filter((t) => t.on && t.text.trim()).map((t) => ({ key: id(), text: t.text.trim(), state: "Pending", done: false })) },
-        ...(l.addons as Row[]).filter((a) => a.on).map((a) => ({ key: id(), name: `${l.name}: ${a.name}`, price: a.price, qty: 1, tasksInitialized: true, tasks: [] })),
+        ...(l.addons as Row[]).filter((a) => a.on && String(a.name).trim()).map((a) => ({ key: id(), name: `${l.name}: ${a.name}`, price: a.price, qty: Number(a.qty) || 1, tasksInitialized: true, tasks: [] })),
       ]);
       const [created] = await q("INSERT INTO jobs(customer_id,customer,items,status,scheduled_at) VALUES(?,?,?,?,?) RETURNING id", [customer!.id, customerSnapshot(customer!), JSON.stringify(items), when ? "Scheduled" : "Created", when]);
       createdId = Number(created.id);
@@ -147,20 +156,27 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       </section>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">2. Services</h3>
-        {services.length > 5 && <input aria-label="Search services" className="mb-2 w-full" placeholder="Find a service…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} />}
-        <div className="flex flex-wrap gap-2">
-          {visibleServices.map((s) => <button key={s.id} className="ghost" onClick={() => add(s)}>{favorites.includes(String(s.id)) ? "★ " : recent.includes(String(s.id)) ? "Recent · " : "+ "}{s.name} · {money(s.price)}{s.unit ? ` / ${s.unit}` : " fixed"}</button>)}
-          {!visibleServices.length && <p className="text-sm text-(--muted)">No matching services.</p>}
-          {!serviceSearch.trim() && filteredServices.length > 8 && <button className="ghost" onClick={() => setShowAllServices((current) => !current)}>{showAllServices ? "Show less" : `Show all ${filteredServices.length}`}</button>}
-          <button onClick={() => setNewService(true)}>New service</button>
-        </div>
+        {(!lines.length || servicePickerOpen) ? <>
+          {lines.length > 0 && <p className="mb-2 text-sm text-(--muted)">Choose another service. Services already in this job are marked Added; change their quantity below instead of adding duplicate rows.</p>}
+          {services.length > 5 && <input aria-label="Search services" className="mb-2 w-full" placeholder="Find a service…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} />}
+          <div className="flex flex-wrap gap-2">
+            {visibleServices.map((s) => {
+              const alreadyAdded = lines.some((line) => String(line.serviceId) === String(s.id));
+              return <button key={s.id} className="ghost" disabled={alreadyAdded} onClick={() => add(s)}>{alreadyAdded ? "✓ Added · " : favorites.includes(String(s.id)) ? "★ " : recent.includes(String(s.id)) ? "Recent · " : "+ "}{s.name} · {money(s.price)}{s.unit ? ` / ${s.unit}` : " fixed"}</button>;
+            })}
+            {!visibleServices.length && <p className="text-sm text-(--muted)">No matching services.</p>}
+            {!serviceSearch.trim() && filteredServices.length > 8 && <button className="ghost" onClick={() => setShowAllServices((current) => !current)}>{showAllServices ? "Show less" : `Show all ${filteredServices.length}`}</button>}
+            <button onClick={() => setNewService(true)}>New service</button>
+            {lines.length > 0 && <button className="ghost" onClick={() => setServicePickerOpen(false)}>Done choosing</button>}
+          </div>
+        </> : <button className="ghost" onClick={() => setServicePickerOpen(true)}>+ Add another service</button>}
         {lines.map((l, i) => <div key={l.key} className="mt-3 border-t border-(--line) pt-3">
           <div className="flex items-center gap-2"><strong className="flex-1">{l.name}</strong>
-            {l.unit && <label>Number of {l.unit} <input type="number" min="0" step="any" className="w-24" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(0, Number(e.target.value)) })} /></label>}
+            <label>{l.unit ? `Number of ${l.unit}` : "Qty"} <input aria-label={`Quantity for ${l.name}`} type="number" min="1" step={l.unit ? "any" : "1"} className="w-20" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(1, Number(e.target.value)) })} /></label>
             <span>{money(Math.round(l.qty * l.price))}</span>
             <button className="ghost" aria-label={`Remove ${l.name}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></div>
-          <label className="mt-2 flex items-center gap-2 text-sm text-(--muted)">{l.unit ? `Price per ${l.unit}` : "Fixed price"}
-            <input key={`price-${l.price}`} aria-label={`${l.unit ? `Price per ${l.unit}` : "Fixed price"} for ${l.name}`} type="number" min="0" step="0.01" className="w-28 text-(--ink)" defaultValue={(l.price / 100).toFixed(2)} onBlur={(event) => {
+          <label className="mt-2 flex items-center gap-2 text-sm text-(--muted)">{l.unit ? `Price per ${l.unit}` : "Price per service"}
+            <input key={`price-${l.price}`} aria-label={`${l.unit ? `Price per ${l.unit}` : "Price per service"} for ${l.name}`} type="number" min="0" step="0.01" className="w-28 text-(--ink)" defaultValue={(l.price / 100).toFixed(2)} onBlur={(event) => {
               const amount = Number(event.currentTarget.value);
               if (Number.isFinite(amount) && amount >= 0) {
                 const nextPrice = Math.round(amount * 100);
@@ -181,13 +197,29 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
               }} />
             </div>
           </details>
-          {l.addons.map((a: Row, n: number) => <label key={a.name + n} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={a.on} onChange={() => edit(i, { addons: l.addons.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />Add-on: {a.name} (+{money(a.price)})</label>)}
+          {l.addons.map((a: Row, n: number) => <div key={`${a.name}-${n}`} className="mt-2 rounded border border-(--line) p-2">
+            {a.custom ? <label className="block text-sm">One-off charge<input aria-label={`One-off charge name for ${l.name}`} className="mt-1 w-full" value={a.name} onChange={(event) => edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, name: event.target.value } : x) })} /></label>
+              : <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.on} onChange={() => edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, on: !x.on } : x) })} />Add-on: {a.name} · {money(a.price)} each</label>}
+            {a.on && <div className="mt-2 flex flex-wrap items-center gap-2 pl-5">
+              <label className="text-xs text-(--muted)">Qty<input aria-label={`Quantity of ${a.name}`} type="number" min="1" step="1" className="ml-1 w-16" value={a.qty || 1} onChange={(event) => edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, qty: Math.max(1, Math.floor(Number(event.target.value) || 1)) } : x) })} /></label>
+              <label className="text-xs text-(--muted)">Price each<input key={`addon-price-${a.price}`} aria-label={`Price per ${a.name}`} type="number" min="0" step="0.01" className="ml-1 w-24" defaultValue={(Number(a.price) / 100).toFixed(2)} onBlur={(event) => {
+                const amount = Number(event.currentTarget.value);
+                if (Number.isFinite(amount) && amount >= 0) {
+                  const nextPrice = Math.round(amount * 100);
+                  const catalogPrice = Number(a.catalogPrice ?? a.price);
+                  edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, price: nextPrice, priceOverridden: nextPrice !== catalogPrice } : x) });
+                } else event.currentTarget.value = (Number(a.price) / 100).toFixed(2);
+              }} /></label>
+              {a.custom && <button type="button" className="ghost" onClick={() => edit(i, { addons: l.addons.filter((_: Row, j: number) => j !== n) })}>Remove</button>}
+            </div>}
+          </div>)}
+          <button type="button" className="ghost mt-2" onClick={() => edit(i, { addons: [...l.addons, { name: "Additional charge", custom: true, price: 0, catalogPrice: 0, priceOverridden: true, qty: 1, on: true }] })}>+ Add one-off charge</button>
         </div>)}
       </section>
       </div>
       <aside className="card summary flex flex-col gap-3">
         <h3 className="font-semibold">Review job</h3>
-        {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name}{l.unit ? ` × ${l.qty}` : ""}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price : 0), 0))}</span></p>)}
+        {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name} × {l.qty}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price * (Number(a.qty) || 1) : 0), 0))}</span></p>)}
         {!lines.length && <p className="text-(--muted)">Choose a service to start.</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-(--line) pt-3 text-sm">
           <dt className="text-(--muted)">Customer</dt><dd className="text-right font-medium">{chosen?.name || c.name.trim() || (c.phone.trim() ? "New customer" : "Choose customer")}</dd>
