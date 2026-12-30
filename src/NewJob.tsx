@@ -28,7 +28,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   const digits = c.phone.replace(/\D/g, "");
   const matches = !chosen && c.phone.trim().length >= 3 ? customers.filter((x) =>
     (digits.length >= 3 && String(x.phone ?? "").replace(/\D/g, "").includes(digits)) || x.name.toLowerCase().includes(c.phone.trim().toLowerCase())).slice(0, 5) : [];
-  const last = chosen && jobs.find((j) => j.customer_id === chosen.id);
+  const last = chosen && jobs.find((j) => Number(j.customer_id) === Number(chosen.id) && (j.status || "Created") !== "Cancelled");
 
   const rememberService = (serviceId: number) => {
     const next = [String(serviceId), ...recent.filter((value) => value !== String(serviceId))].slice(0, 8);
@@ -47,7 +47,13 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]); });
   }, [pending, services]);
   const edit = (i: number, change: Row) => setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
-  const sameAsLast = () => setLines((JSON.parse(last!.items) as Row[]).map((l) => ({ key: id(), name: l.name, price: l.price, unit: l.unit, qty: l.qty, addons: [], tasks: ((l.tasks ?? []) as Row[]).map((t) => ({ text: t.text, on: true })) })));
+  const sameAsLast = () => {
+    const previous = JSON.parse(last!.items) as Row[];
+    setLines(previous.map((line) => ({
+      key: id(), name: line.name, price: line.price, unit: line.unit || "", qty: Number(line.qty) || 1,
+      addons: [], tasks: ((line.tasks ?? []) as Row[]).map((task) => ({ text: String(task.text ?? ""), on: true })),
+    })));
+  };
 
   const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price) + l.addons.reduce((n: number, a: Row) => n + (a.on ? a.price : 0), 0), 0);
   const total = sub + Math.round((sub * (taxRate || 0)) / 100);
@@ -92,7 +98,9 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
             {(["name", "email", "address"] as const).map((k) => <input key={k} aria-label={`New customer ${k}`} placeholder={`New customer ${k}`} className="flex-1" value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })} />)}
           </div>}
         </>}
-        {last && <button className="ghost mt-2" onClick={sameAsLast}>Same as last time</button>}
+        {last && <button className="ghost mt-3 w-full justify-center" onClick={sameAsLast}>
+          <span className="font-semibold">Repeat last job</span><span className="ml-2 text-xs font-normal text-(--muted)">Job #{String(last.id).padStart(4, "0")} · {last.date}</span>
+        </button>}
       </section>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">2. Services</h3>
