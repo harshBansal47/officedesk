@@ -137,11 +137,16 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
             {l.unit && <label>Number of {l.unit} <input type="number" min="0" step="any" className="w-24" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(0, Number(e.target.value)) })} /></label>}
             <span>{money(Math.round(l.qty * l.price))}</span>
             <button className="ghost" aria-label={`Remove ${l.name}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></div>
-          {(l.tasks as Row[]).map((t, n) => <label key={n} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={t.on} onChange={() => edit(i, { tasks: l.tasks.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />{t.text}</label>)}
-          <input aria-label="Add a task" className="mt-1" placeholder="Add a task, press Enter" onKeyDown={(e) => {
-            const text = e.currentTarget.value.trim();
-            if (e.key === "Enter" && text) { edit(i, { tasks: [...l.tasks, { text, on: true }] }); e.currentTarget.value = ""; }
-          }} />
+          <details className="mt-2 rounded border border-(--line) px-2 py-1.5">
+            <summary className="cursor-pointer text-sm font-medium">Checklist · {(l.tasks as Row[]).filter((task) => task.on).length} selected <span className="font-normal text-(--muted)">(optional edits)</span></summary>
+            <div className="mt-2 border-t border-(--line) pt-2">
+              {(l.tasks as Row[]).map((t, n) => <label key={n} className="flex items-center gap-2 py-0.5 text-sm"><input type="checkbox" checked={t.on} onChange={() => edit(i, { tasks: l.tasks.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />{t.text}</label>)}
+              <input aria-label={`Add a task for ${l.name}`} className="mt-2 w-full" placeholder="Add a special task if needed, then press Enter" onKeyDown={(e) => {
+                const text = e.currentTarget.value.trim();
+                if (e.key === "Enter" && text) { e.preventDefault(); edit(i, { tasks: [...l.tasks, { text, on: true }] }); e.currentTarget.value = ""; }
+              }} />
+            </div>
+          </details>
           {l.addons.map((a: Row, n: number) => <label key={a.name + n} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={a.on} onChange={() => edit(i, { addons: l.addons.map((x: Row, j: number) => (j === n ? { ...x, on: !x.on } : x)) })} />Add-on: {a.name} (+{money(a.price)})</label>)}
         </div>)}
       </section>
