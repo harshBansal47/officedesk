@@ -14,6 +14,10 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   const [lines, setLines] = useState<Row[]>([]);
   const [addons, setAddons] = useState<Row[]>([]);
   const [newService, setNewService] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [showAllServices, setShowAllServices] = useState(false);
+  const [favorites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.favoriteServices") || "[]") as string[]; } catch { return []; } });
+  const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.recentServices") || "[]") as string[]; } catch { return []; } });
   const [pending, setPending] = useState<number | null>(null);
   const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,12 +30,20 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
     (digits.length >= 3 && String(x.phone ?? "").replace(/\D/g, "").includes(digits)) || x.name.toLowerCase().includes(c.phone.trim().toLowerCase())).slice(0, 5) : [];
   const last = chosen && jobs.find((j) => j.customer_id === chosen.id);
 
-  const add = (s: Row) => setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist),
-    addons: addons.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]);
+  const rememberService = (serviceId: number) => {
+    const next = [String(serviceId), ...recent.filter((value) => value !== String(serviceId))].slice(0, 8);
+    setRecent(next);
+    localStorage.setItem("officedesk.recentServices", JSON.stringify(next));
+  };
+  const add = (s: Row) => {
+    rememberService(s.id);
+    setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist),
+      addons: addons.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]);
+  };
   // A service created from this screen is added once its details and add-ons have loaded.
   useEffect(() => {
     const s = services.find((x) => x.id === pending);
-    if (s) q("SELECT * FROM service_addons").then((rows) => { setAddons(rows); setPending(null);
+    if (s) q("SELECT * FROM service_addons").then((rows) => { setAddons(rows); setPending(null); rememberService(s.id);
       setLines((old) => [...old, { key: id(), name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => a.service_id === s.id).map((a) => ({ name: a.name, price: a.price, on: false })) }]); });
   }, [pending, services]);
   const edit = (i: number, change: Row) => setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
@@ -39,6 +51,9 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
 
   const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price) + l.addons.reduce((n: number, a: Row) => n + (a.on ? a.price : 0), 0), 0);
   const total = sub + Math.round((sub * (taxRate || 0)) / 100);
+  const filteredServices = services.filter((service) => `${service.name} ${service.description || ""}`.toLowerCase().includes(serviceSearch.trim().toLowerCase()))
+    .sort((a, b) => (Number(favorites.includes(String(b.id))) - Number(favorites.includes(String(a.id)))) || (Number(recent.includes(String(b.id))) - Number(recent.includes(String(a.id)))) || a.name.localeCompare(b.name));
+  const visibleServices = showAllServices || serviceSearch.trim() ? filteredServices : filteredServices.slice(0, 8);
   const money = (v: number) => {
     try { return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v / 100); }
     catch { return (v / 100).toFixed(2); }
@@ -81,8 +96,11 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       </section>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">2. Services</h3>
+        {services.length > 5 && <input aria-label="Search services" className="mb-2 w-full" placeholder="Find a service…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} />}
         <div className="flex flex-wrap gap-2">
-          {services.map((s) => <button key={s.id} className="ghost" onClick={() => add(s)}>+ {s.name}</button>)}
+          {visibleServices.map((s) => <button key={s.id} className="ghost" onClick={() => add(s)}>{favorites.includes(String(s.id)) ? "★ " : recent.includes(String(s.id)) ? "Recent · " : "+ "}{s.name}</button>)}
+          {!visibleServices.length && <p className="text-sm text-(--muted)">No matching services.</p>}
+          {!serviceSearch.trim() && filteredServices.length > 8 && <button className="ghost" onClick={() => setShowAllServices((current) => !current)}>{showAllServices ? "Show less" : `Show all ${filteredServices.length}`}</button>}
           <button onClick={() => setNewService(true)}>New service</button>
         </div>
         {lines.map((l, i) => <div key={l.key} className="mt-3 border-t border-(--line) pt-3">
