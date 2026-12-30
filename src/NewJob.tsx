@@ -11,6 +11,7 @@ const id = () => crypto.randomUUID();
 export default function NewJob({ customers, services, jobs, biz, taxRate, initial, run, onDone }: Props) {
   const [custId, setCustId] = useState(initial);
   const [c, setC] = useState({ phone: "", name: "", email: "", address: "" });
+  const [customerFocused, setCustomerFocused] = useState(false);
   const [lines, setLines] = useState<Row[]>([]);
   const [addons, setAddons] = useState<Row[]>([]);
   const [newService, setNewService] = useState(false);
@@ -26,8 +27,11 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
 
   const chosen = customers.find((x) => String(x.id) === custId);
   const digits = c.phone.replace(/\D/g, "");
-  const matches = !chosen && c.phone.trim().length >= 3 ? customers.filter((x) =>
-    (digits.length >= 3 && String(x.phone ?? "").replace(/\D/g, "").includes(digits)) || x.name.toLowerCase().includes(c.phone.trim().toLowerCase())).slice(0, 5) : [];
+  const query = c.phone.trim().toLowerCase();
+  const matches = !chosen && query.length >= 2 ? customers.filter((x) =>
+    (digits.length >= 3 && String(x.phone ?? "").replace(/\D/g, "").includes(digits)) || `${x.name} ${x.company || ""} ${x.email || ""}`.toLowerCase().includes(query)).slice(0, 6) : [];
+  const recentCustomers = [...customers].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 6);
+  const customerOptions = query.length >= 2 ? matches : recentCustomers;
   const last = chosen && jobs.find((j) => Number(j.customer_id) === Number(chosen.id) && (j.status || "Created") !== "Cancelled");
 
   const rememberService = (serviceId: number) => {
@@ -72,8 +76,19 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       if (!customer) {
         if (!c.name.trim()) throw new Error("Choose a customer, or enter the new customer’s name.");
         const phone = digits.length >= 3 ? c.phone.trim() : "";
-        customer = (await q("INSERT INTO customers(name,phone,email,address) VALUES(?,?,?,?) RETURNING *", [c.name.trim(), phone, c.email.trim(), c.address.trim()]))[0];
-        setCustId(String(customer!.id));
+        const normalizedPhone = phone.replace(/\D/g, "");
+        const email = c.email.trim().toLowerCase();
+        const duplicate = customers.find((existing) =>
+          (normalizedPhone.length >= 7 && String(existing.phone ?? "").replace(/\D/g, "") === normalizedPhone) ||
+          (email && String(existing.email ?? "").trim().toLowerCase() === email) ||
+          (existing.name.trim().toLowerCase() === c.name.trim().toLowerCase() && (!phone || !existing.phone || String(existing.phone).replace(/\D/g, "") === normalizedPhone)));
+        if (duplicate) {
+          customer = duplicate;
+          setCustId(String(duplicate.id));
+        } else {
+          customer = (await q("INSERT INTO customers(name,phone,email,address) VALUES(?,?,?,?) RETURNING *", [c.name.trim(), phone, email, c.address.trim()]))[0];
+          setCustId(String(customer!.id));
+        }
       }
       const items = lines.flatMap((l) => [
         { key: id(), name: l.name, price: l.price, unit: l.unit, qty: l.qty, tasksInitialized: true,
@@ -91,9 +106,13 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       <div>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">1. Customer</h3>
-        {chosen ? <div className="flex items-center gap-3"><p className="flex-1 whitespace-pre-line">{customerSnapshot(chosen)}</p><button className="ghost" onClick={() => setCustId("")}>Change</button></div> : <>
-          <input autoFocus aria-label="Mobile number or name" placeholder="Mobile number (or name)" className="w-full" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} />
-          {matches.map((x) => <button key={x.id} className="row" onClick={() => setCustId(String(x.id))}>{x.name}<small>{x.phone}</small></button>)}
+        {chosen ? <div className="flex items-center gap-3"><p className="flex-1 whitespace-pre-line">{customerSnapshot(chosen)}</p><button className="ghost" onClick={() => { setCustId(""); setCustomerFocused(true); }}>Change</button></div> : <>
+          <input autoFocus aria-label="Phone, customer, company or email" placeholder="Phone, customer, company or email" className="w-full" value={c.phone} onFocus={() => setCustomerFocused(true)} onChange={(e) => setC({ ...c, phone: e.target.value })} onBlur={() => setTimeout(() => setCustomerFocused(false), 120)} />
+          {customerFocused && customerOptions.length > 0 && <div className="mt-1 rounded border border-(--line) p-1">
+            <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-(--muted)">{query.length >= 2 ? "Matching customers" : "Recently added"}</p>
+            {customerOptions.map((x) => <button key={x.id} type="button" className="row" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCustId(String(x.id)); setCustomerFocused(false); }}>{x.name}<small>{[x.company, x.phone, x.email].filter(Boolean).join(" · ")}</small></button>)}
+          </div>}
+          {!chosen && query.length >= 2 && customerFocused && !matches.length && <p className="mt-1 text-xs text-(--muted)">No match yet. Add the customer details below to create a new customer.</p>}
           {c.phone.trim().length >= 3 && <div className="mt-2 flex flex-wrap gap-2">
             {(["name", "email", "address"] as const).map((k) => <input key={k} aria-label={`New customer ${k}`} placeholder={`New customer ${k}`} className="flex-1" value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })} />)}
           </div>}
