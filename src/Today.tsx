@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { customerName } from "./ui";
+import { Badge, customerName } from "./ui";
 import { FollowUps } from "./CRM";
 
 type Row = Record<string, any>;
@@ -10,18 +10,24 @@ export default function Today({ data, run, go }: Props) {
   const { biz, jobs, invoices, customers } = data;
   const [stage, setStage] = useState("New");
   const [picking, setPicking] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const money = (v: number) => {
     try { return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v / 100); }
     catch { return (v / 100).toFixed(2); }
   };
   const move = (j: Row, status: string) => run(() => invoke("query", {
-    sql: "UPDATE jobs SET status=?, completed_at=CASE WHEN ?='Completed' THEN ? ELSE completed_at END WHERE id=?",
-    params: [status, status, new Date().toISOString(), j.id],
+    sql: "UPDATE jobs SET status=?,actual_started_at=CASE WHEN ?='In Progress' THEN COALESCE(NULLIF(actual_started_at,''),?) ELSE actual_started_at END,completed_at=CASE WHEN ?='Completed' THEN COALESCE(NULLIF(completed_at,''),?) ELSE completed_at END WHERE id=?",
+    params: [status, status, new Date().toISOString(), status, new Date().toISOString(), j.id],
   }), `Job ${j.id} moved to ${status}.`);
   const byStatus = (st: string) => jobs.filter((j) => (j.status || "Created") === st);
   const stages = ([["New", "Created"], ["Scheduled", "Scheduled"], ["In progress", "In Progress"], ["Done", "Completed"], ["Cancelled", "Cancelled"]] as const)
     .map(([title, status]) => ({ title, status, rows: byStatus(status) }));
   const current = stages.find((st) => st.title === stage)!;
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const actionable = jobs.filter((job) => !["Completed", "Cancelled"].includes(job.status || "Created"));
+  const dueToday = actionable.filter((job) => job.scheduled_at?.slice(0, 10) === todayKey);
+  const overdue = actionable.filter((job) => Boolean(job.scheduled_at) && job.scheduled_at.slice(0, 10) < todayKey);
   // Customers whose latest job is more than 60 days old.
   const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
   const winBack = customers.filter((c) => {
@@ -40,23 +46,29 @@ export default function Today({ data, run, go }: Props) {
     </div>
     {!biz.name && <button className="ghost mb-3" onClick={() => go("Settings")}>Add your business name</button>}
     <FollowUps data={data} open={(open) => go("Customers", { open })} />
+    {(dueToday.length > 0 || overdue.length > 0) && <section className="my-4 grid gap-3 sm:grid-cols-2">
+      {dueToday.length > 0 && <button className="tile border-sky-200 bg-sky-50" onClick={() => { setStage("Scheduled"); setShowAll(false); }}><strong>{dueToday.length} due today</strong><span>Open today’s scheduled jobs</span></button>}
+      {overdue.length > 0 && <button className="tile border-rose-200 bg-rose-50" onClick={() => { setStage("Scheduled"); setShowAll(false); }}><strong>{overdue.length} overdue</strong><span>Scheduled before today · open job queue</span></button>}
+    </section>}
     <h3 className="section-title">Your work</h3>
     <div className="mb-3 flex flex-wrap gap-2">
-      {stages.map((s) => <button key={s.title} aria-pressed={stage === s.title} className={`pill ${stage === s.title ? "" : "ghost"}`} onClick={() => setStage(s.title)}>{s.title} · {s.rows.length}</button>)}
+      {stages.map((s) => <button key={s.title} aria-pressed={stage === s.title} className={`pill ${stage === s.title ? "" : "ghost"}`} onClick={() => { setStage(s.title); setShowAll(false); }}>{s.title} · {s.rows.length}</button>)}
     </div>
     <section className="card">
-      {current.rows.slice(0, 20).map((r) => <div key={r.id} className="border-b border-(--line)">
+      {(showAll ? current.rows : current.rows.slice(0, 20)).map((r) => <div key={r.id} className="border-b border-(--line)">
         <button className="row" aria-expanded={picking === r.id} onClick={() => setPicking(picking === r.id ? null : r.id)}>
           <span className="avatar">{customerName(r.customer).slice(0, 1).toUpperCase()}</span>
-          <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>Job {r.id}{r.scheduled_at ? `, ${r.scheduled_at.replace("T", " ")}` : ""}</small></span>
+          <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>Job {r.id}{r.scheduled_at ? ` · ${r.scheduled_at.replace("T", " ")}` : ""}{r.assigned_technician ? ` · ${r.assigned_technician}` : ""}</small></span><Badge status={r.status || "Created"} />
         </button>
         {picking === r.id && <div className="flex flex-wrap gap-2 py-2">
-          {stages.filter((st) => st.status !== current.status).map((st) => <button key={st.status} className="pill" onClick={() => { setPicking(null); move(r, st.status); }}>{st.title}</button>)}
+          {r.status !== "In Progress" && r.status !== "Completed" && r.status !== "Cancelled" && <button className="pill" onClick={() => { setPicking(null); move(r, "In Progress"); }}>Start job</button>}
+          {r.status === "In Progress" && <button className="pill" onClick={() => { setPicking(null); move(r, "Completed"); }}>Complete job</button>}
           <button className="pill ghost" onClick={() => go("Jobs", { open: r.id })}>Open job</button>
+          <details className="relative"><summary className="pill ghost cursor-pointer list-none">More statuses</summary><div className="absolute left-0 z-10 mt-1 flex min-w-40 flex-col rounded border border-(--line) bg-white p-1 shadow">{stages.filter((st) => st.status !== (r.status || "Created")).map((st) => <button key={st.status} className="ghost" onClick={() => { setPicking(null); move(r, st.status); }}>{st.title}</button>)}</div></details>
         </div>}
       </div>)}
       {!current.rows.length && <p className="text-(--muted)">Nothing in this stage.</p>}
-      {current.rows.length > 20 && <p className="text-(--muted)">and {current.rows.length - 20} more</p>}
+      {current.rows.length > 20 && <button className="ghost mt-3" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer" : `Show all ${current.rows.length} jobs`}</button>}
     </section>
     {winBack.length > 0 && <>
       <h3 className="section-title">Invite them back</h3>
