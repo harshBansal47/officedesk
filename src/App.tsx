@@ -267,7 +267,7 @@ export default function App() {
         </div>
 
         <div hidden={tab !== "Jobs"}>
-          <Jobs onGenerated={() => go("Today")} onBilled={(view: number) => { setTab("Invoices"); setPreset((p) => ({ n: p.n + 1, tab: "Invoices", cust: "", view })); }}
+          <Jobs onGenerated={(open: number) => { setTab("Jobs"); setPreset((p) => ({ n: p.n + 1, tab: "Jobs", cust: "", open })); }} onBilled={(view: number) => { setTab("Invoices"); setPreset((p) => ({ n: p.n + 1, tab: "Invoices", cust: "", view })); }}
             preset={preset}
             customers={data.customers}
             services={data.services}

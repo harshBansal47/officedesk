@@ -4,7 +4,7 @@ import { parseTasks, ServiceDrawer } from "./Services";
 import { customerSnapshot, useDirty } from "./ui";
 
 type Row = Record<string, any>;
-type Props = { customers: Row[]; services: Row[]; jobs: Row[]; biz: Row; taxRate: number; initial: string; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; onDone: () => void };
+type Props = { customers: Row[]; services: Row[]; jobs: Row[]; biz: Row; taxRate: number; initial: string; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; onDone: (jobId: number) => void };
 const q = (sql: string, params: unknown[] = []) => invoke<Row[]>("query", { sql, params });
 const id = () => crypto.randomUUID();
 
@@ -71,6 +71,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
 
   const generate = async () => {
     setBusy(true);
+    let createdId = 0;
     const ok = await run(async () => {
       let customer: Row | undefined = chosen;
       if (!customer) {
@@ -95,10 +96,11 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           tasks: (l.tasks as Row[]).filter((t) => t.on && t.text.trim()).map((t) => ({ key: id(), text: t.text.trim(), state: "Pending", done: false })) },
         ...(l.addons as Row[]).filter((a) => a.on).map((a) => ({ key: id(), name: `${l.name}: ${a.name}`, price: a.price, qty: 1, tasksInitialized: true, tasks: [] })),
       ]);
-      await q("INSERT INTO jobs(customer_id,customer,items,status,scheduled_at) VALUES(?,?,?,?,?)", [customer!.id, customerSnapshot(customer!), JSON.stringify(items), when ? "Scheduled" : "Created", when]);
+      const [created] = await q("INSERT INTO jobs(customer_id,customer,items,status,scheduled_at) VALUES(?,?,?,?,?) RETURNING id", [customer!.id, customerSnapshot(customer!), JSON.stringify(items), when ? "Scheduled" : "Created", when]);
+      createdId = Number(created.id);
     }, "Job created.");
     setBusy(false);
-    if (ok) onDone();
+    if (ok && createdId) onDone(createdId);
   };
 
   return (

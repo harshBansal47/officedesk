@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
 type Props = {
-  onGenerated: () => void;
+  onGenerated: (jobId: number) => void;
   only?: number;
   customers: Row[];
   services: Row[];
@@ -64,6 +64,7 @@ export default function Jobs({ onGenerated, only,
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [creating, setCreating] = useState(false);
+  const [createdJobId, setCreatedJobId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState<Row[]>([]);
   const [photoLabel, setPhotoLabel] = useState("Before");
@@ -172,6 +173,11 @@ export default function Jobs({ onGenerated, only,
   if (job)
     return (
       <>
+        {createdJobId === job.id && <section className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+          <div className="min-w-0 flex-1"><p className="font-semibold">Job #{String(job.id).padStart(4, "0")} created</p><p className="text-sm">{job.invoice_id ? `Invoice #${String(job.invoice_id).padStart(4, "0")} is ready.` : "Your job is ready."} Choose a next step or continue editing the work order.</p></div>
+          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>Open invoice / payment</button>}
+          <button className="ghost" onClick={() => { setCreatedJobId(null); setOpenId(null); }}>Done</button>
+        </section>}
         <div className="no-print mb-4 flex gap-2">
           <button onClick={() => setOpenId(null)}>Back</button>
           <button onClick={() => run(() => invoke("print_page"))}>
@@ -247,7 +253,7 @@ export default function Jobs({ onGenerated, only,
       </PageHead>
       {creating ? (
         <NewJob key={cust} initial={cust} customers={customers} services={services} jobs={jobs} biz={biz} taxRate={taxRate} run={run}
-          onDone={() => { setCreating(false); setCust(""); onGenerated(); }} />
+          onDone={(jobId) => { setCreating(false); setCust(""); setOpenId(jobId); setCreatedJobId(jobId); onGenerated(jobId); }} />
       ) : (
         <>
           <Filters
