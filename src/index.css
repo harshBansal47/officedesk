@@ -158,3 +158,18 @@ td {
     break-inside: avoid;
   }
 }
+
+/* Visual refresh */
+:root { --canvas:#f4f6f5; --line:#e3e8e6; --radius:10px; --control:38px; --shadow:0 1px 3px #10261f12; }
+nav[aria-label="Main"] { background: var(--brand); color: #fff; border: 0; }
+nav[aria-label="Main"] p { color: #cfe0da; }
+nav[aria-label="Main"] .nav { color: #e8f0ed; }
+nav[aria-label="Main"] .nav:hover { background: #ffffff1a; }
+nav[aria-label="Main"] .nav[aria-current] { background: #fff; color: var(--brand); }
+.card { padding: 18px; }
+table { border-radius: var(--radius); box-shadow: var(--shadow); }
+tbody tr:hover { background: var(--brand-soft); }
+.big { min-height: 46px; padding: 0 22px; font-size: 15px; }
+.row { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; background: none; color: var(--ink); font-weight: 600; padding: 8px 4px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.row:hover { background: var(--brand-soft); }
+.row small { display: block; font-weight: 400; color: var(--muted); }

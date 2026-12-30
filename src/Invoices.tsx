@@ -11,7 +11,7 @@ type Props = {
   biz: Row;
   loading: boolean;
   newSignal: number;
-  preset: { n: number; tab: string; cust: string };
+  preset: { n: number; tab: string; cust: string; view?: number };
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
 };
 const q = (sql: string, params: unknown[] = []) =>
@@ -24,12 +24,19 @@ const money = (c: number, currency = "USD", locale = "en-US") => {
   }
 };
 const status = (v: Row) => {
+  if (v.voided_at) return "Void";
   if (v.paid >= v.total) return "Paid";
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   if (v.due_date && v.due_date < today) return "Overdue";
   return v.paid > 0 ? "Partially paid" : "Unpaid";
 };
+
+function Payments({ id, paid }: { id: number; paid: number }) {
+  const [rows, setRows] = useState<Row[]>([]);
+  useEffect(() => { q("SELECT id,date,amount FROM payments WHERE invoice_id=? ORDER BY id", [id]).then(setRows).catch(() => setRows([])); }, [id, paid]);
+  return rows.length ? <p className="order-last w-full text-xs text-(--muted)">Payments: {rows.map((r) => `${r.date}: ${(r.amount / 100).toFixed(2)}`).join(" · ")}</p> : null;
+}
 
 export default function Invoices({
   customers,
@@ -62,10 +69,10 @@ export default function Invoices({
 
   useDirty("invoice", lines.length > 0);
   useEffect(() => {
-    if (preset.tab === "Invoices") {
-      setCust(preset.cust);
-      setMode("new");
-    }
+    if (preset.tab !== "Invoices") return;
+    if (preset.view) { setMode(preset.view); return; }
+    if (preset.cust) setCust(preset.cust);
+    setMode("new");
   }, [preset]);
   const discard = async () => {
     if (
@@ -115,8 +122,9 @@ export default function Invoices({
       if (!Number.isFinite(charge) || charge < 0)
         throw new Error("Additional charges must be 0 or more.");
       await q(
-        "INSERT INTO invoices(customer,items,tax,total,due_date,payment_terms,tax_name,tax_rate,discount,extra_charge,extra_charge_label,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO invoices(customer_id,customer,items,tax,total,due_date,payment_terms,tax_name,tax_rate,discount,extra_charge,extra_charge_label,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
+          c.id,
           customerSnapshot(c),
           JSON.stringify(lines),
           tax,
@@ -183,10 +191,19 @@ export default function Invoices({
           }}
         >
           <Badge status={status(view)} />
+          {!view.voided_at && view.paid === 0 && <button type="button" className="ghost" onClick={async () => {
+            if (await ask("Void this invoice? It stays on record and cannot be reopened. A linked job can then be billed again."))
+              once(() => q("UPDATE invoices SET voided_at=datetime('now','localtime'), job_id=NULL WHERE id=? AND paid=0", [view.id]), "Invoice voided.");
+          }}>Void invoice</button>}
+          <Payments id={view.id} paid={view.paid} />
           <strong>{money(view.total - view.paid, viewCurrency, viewLocale)} due</strong>
           {biz.signature_data && <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(view.show_signature)} onChange={(e) => run(() => q("UPDATE invoices SET show_signature=? WHERE id=?", [e.target.checked ? 1 : 0, view.id]), "Invoice signature preference saved.")} />Show authorized signature</label>}
-          {view.paid < view.total && (
+          {!view.voided_at && view.paid < view.total && (
             <>
+              <button type="button" disabled={saving} onClick={async () => {
+                if (await ask(`Record the full balance of ${money(view.total - view.paid, viewCurrency, viewLocale)} as paid?`))
+                  once(() => q("UPDATE invoices SET paid=total WHERE id=?", [view.id]), "Marked as paid.");
+              }}>Mark paid</button>
               <label className="ml-auto">
                 New payment amount ({viewCurrency}){" "}
                 <input
@@ -207,7 +224,7 @@ export default function Invoices({
             history.
           </p>
         </form>
-        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">
+        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">{view.voided_at && <p className="text-3xl font-bold">VOID</p>}
           <header className="mb-7 flex items-start justify-between gap-6 border-b border-slate-200 pb-5">
             <div className="flex min-w-0 items-start gap-4">
               {biz.logo_data && <img src={biz.logo_data} alt={`${biz.name || "Business"} logo`} className="max-h-20 max-w-28 shrink-0 object-contain" />}
@@ -389,6 +406,7 @@ export default function Invoices({
       </>
     );
 
+  const live = invoices.filter((v) => !v.voided_at);
   const shown = invoices.filter(
     (v) =>
       (filter === "All" || status(v) === filter) &&
@@ -397,9 +415,9 @@ export default function Invoices({
         .includes(search.toLowerCase()),
   );
   const metrics = [
-    ["Total billed", money(invoices.reduce((t, v) => t + v.total, 0), biz.currency || "USD", biz.locale || "en-US")],
-    ["Outstanding", money(invoices.reduce((t, v) => t + v.total - v.paid, 0), biz.currency || "USD", biz.locale || "en-US")],
-    ["Open invoices", invoices.filter((v) => status(v) !== "Paid").length],
+    ["Total billed", money(live.reduce((t, v) => t + v.total, 0), biz.currency || "USD", biz.locale || "en-US")],
+    ["Outstanding", money(live.reduce((t, v) => t + v.total - v.paid, 0), biz.currency || "USD", biz.locale || "en-US")],
+    ["Open invoices", live.filter((v) => status(v) !== "Paid").length],
   ];
   return (
     <>

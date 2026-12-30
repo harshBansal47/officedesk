@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Notes } from "./CRM";
 import { invoke } from "@tauri-apps/api/core";
 import { customerName, Drawer, Empty, PageHead } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
+  preset: { n: number; tab: string; open?: number };
   customers: Row[];
   invoices: Row[];
   jobs: Row[];
@@ -12,7 +14,7 @@ type Props = {
 };
 const FIELDS = ["name", "company", "phone", "email", "address"] as const;
 
-export default function Customers({
+export default function Customers({ preset,
   customers,
   invoices,
   jobs,
@@ -21,13 +23,12 @@ export default function Customers({
 }: Props) {
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+  useEffect(() => { if (preset.tab === "Customers" && preset.open) setOpenId(preset.open); }, [preset]);
   const [page, setPage] = useState(0);
   const [form, setForm] = useState<Row | null>(null);
   const [dirty, setDirty] = useState(false);
   const c = customers.find((x) => x.id === openId);
-  const unique = c && customers.filter((x) => x.name === c.name).length === 1;
-  const related = (rows: Row[]) =>
-    unique ? rows.filter((r) => customerName(r.customer) === c.name) : [];
+  const related = (rows: Row[]) => rows.filter((r) => r.customer_id === c?.id);
   const edit = (row: Row) => {
     setDirty(false);
     setForm(row);
@@ -88,12 +89,7 @@ export default function Customers({
           </div>
           <div className="card">
             <h3 className="font-semibold">Invoices and jobs</h3>
-            <p className="mb-2 text-xs text-(--muted)">
-              {unique
-                ? "Matched by name. Records saved under an earlier name are not listed."
-                : "Another customer has this name, so records cannot be matched safely."}
-            </p>
-            {related(invoices).map((v) => (
+            {related(invoices).filter((v) => !v.voided_at).map((v) => (
               <p key={`i${v.id}`}>
                 Invoice {v.id}, {v.date}: $
                 {((v.total - v.paid) / 100).toFixed(2)} due
@@ -104,10 +100,11 @@ export default function Customers({
                 Job {j.id}, {j.date}: {j.invoice_id ? "billed" : "not billed"}
               </p>
             ))}
-            {unique && !related(invoices).length && !related(jobs).length && (
+            {!related(invoices).length && !related(jobs).length && (
               <p>Nothing recorded yet.</p>
             )}
           </div>
+          <Notes id={c.id} run={run} />
         </>
       ) : (
         <>

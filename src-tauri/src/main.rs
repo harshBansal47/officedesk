@@ -88,15 +88,37 @@ CREATE TABLE job_photos(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INTEGER NOT
 PRAGMA user_version = 5;
 COMMIT;";
 
+const V6: &str = "
+BEGIN;
+ALTER TABLE invoices ADD COLUMN voided_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN customer_id INTEGER;
+ALTER TABLE jobs ADD COLUMN customer_id INTEGER;
+CREATE TABLE payments(id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL, amount INTEGER NOT NULL, date TEXT NOT NULL DEFAULT (date('now','localtime')));
+UPDATE jobs SET customer_id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) END FROM customers c WHERE instr(jobs.customer||char(10),'Name: '||trim(c.name)||char(10))=1 OR instr(jobs.customer||char(10),c.name||char(10))=1);
+UPDATE invoices SET customer_id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) END FROM customers c WHERE instr(invoices.customer||char(10),'Name: '||trim(c.name)||char(10))=1 OR instr(invoices.customer||char(10),c.name||char(10))=1);
+CREATE TRIGGER payment_log AFTER UPDATE OF paid ON invoices WHEN NEW.paid<>OLD.paid BEGIN INSERT INTO payments(invoice_id,amount) VALUES(NEW.id,NEW.paid-OLD.paid); END;
+CREATE TRIGGER invoice_customer AFTER INSERT ON invoices WHEN NEW.customer_id IS NULL AND NEW.job_id IS NOT NULL BEGIN UPDATE invoices SET customer_id=(SELECT customer_id FROM jobs WHERE id=NEW.job_id) WHERE id=NEW.id; END;
+PRAGMA user_version = 6;
+COMMIT;";
+
+const V7: &str = "
+BEGIN;
+CREATE TABLE notes(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, text TEXT NOT NULL, date TEXT NOT NULL DEFAULT (date('now','localtime')), due TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE expenses(id INTEGER PRIMARY KEY, date TEXT NOT NULL, label TEXT NOT NULL, amount INTEGER NOT NULL);
+PRAGMA user_version = 7;
+COMMIT;";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 4 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > 7 { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
     if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
     if version(c)? == 3 { c.execute_batch(V4).map_err(s)?; }
     if version(c)? == 4 { c.execute_batch(V5).map_err(s)?; }
+    if version(c)? == 5 { c.execute_batch(V6).map_err(s)?; }
+    if version(c)? == 6 { c.execute_batch(V7).map_err(s)?; }
     Ok(())
 }
 
@@ -157,6 +179,16 @@ fn validate(path: &str) -> R<()> {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
         }
     }
+    if v >= 7 {
+        for sql in ["SELECT customer_id,text,date,due,done FROM notes", "SELECT date,label,amount FROM expenses"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
+    if v >= 6 {
+        for sql in ["SELECT voided_at,customer_id FROM invoices", "SELECT customer_id FROM jobs", "SELECT invoice_id,amount,date FROM payments"] {
+            c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        }
+    }
     if v >= 5 {
         for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
@@ -166,7 +198,7 @@ fn validate(path: &str) -> R<()> {
         "SELECT id,name,price FROM services", "SELECT id,date,customer,items,tax,total,paid FROM invoices"] {
         c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
-    if check != "ok" || !(1..=5).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
+    if check != "ok" || !(1..=7).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
     Ok(())
 }
 
@@ -187,6 +219,87 @@ fn restore(db: State<Db>, path: String) -> R<()> {
 #[tauri::command]
 fn print_page(window: tauri::WebviewWindow) -> R<()> { window.print().map_err(s) }
 
+fn tables(conn: &Connection) -> R<Map<String, Value>> {
+    let mut tables = Map::new();
+    {
+        for table in ["customers", "services", "jobs", "invoices", "payments", "notes", "expenses"] {
+            let mut st = conn.prepare(&format!("SELECT * FROM {table}")).map_err(s)?;
+            // Signatures and images are left out.
+            let cols: Vec<(usize, String)> = st.column_names().iter().enumerate()
+                .filter(|(_, n)| !n.contains("signature") && !n.ends_with("_data"))
+                .map(|(i, n)| (i, n.to_string())).collect();
+            let header: Vec<Value> = cols.iter().map(|c| Value::from(c.1.clone())).collect();
+            let mut out: Vec<Value> = vec![header.into()];
+            let mut rows = st.query([]).map_err(s)?;
+            while let Some(row) = rows.next().map_err(s)? {
+                let mut line: Vec<Value> = Vec::new();
+                for (i, n) in &cols {
+                    let money = ["price", "total", "paid", "tax", "discount", "extra_charge", "amount"].contains(&n.as_str());
+                    line.push(match row.get_ref(*i).map_err(s)? {
+                        ValueRef::Integer(x) if money => Value::from(x as f64 / 100.0),
+                        ValueRef::Integer(x) => x.into(),
+                        ValueRef::Real(x) => x.into(),
+                        // A sheet cell holds at most 50,000 characters.
+                        ValueRef::Text(t) => String::from_utf8_lossy(t).chars().take(49000).collect::<String>().into(),
+                        _ => "".into(),
+                    });
+                }
+                out.push(line.into());
+            }
+            tables.insert(table.into(), out.into());
+        }
+    }
+    Ok(tables)
+}
+
+#[tauri::command(async)]
+fn export_csv(db: State<Db>, dir: String) -> R<()> {
+    let conn = db.conn.lock().map_err(s)?;
+    let stamp: String = conn.query_row("SELECT strftime('%Y%m%d-%H%M%S','now','localtime')", [], |r| r.get(0)).map_err(s)?;
+    let folder = Path::new(&dir).join(format!("officedesk-export-{stamp}"));
+    fs::create_dir_all(&folder).map_err(s)?;
+    for (name, rows) in tables(&conn)? {
+        let mut text = String::from("\u{feff}");
+        for row in rows.as_array().into_iter().flatten() {
+            let cells: Vec<String> = row.as_array().into_iter().flatten().map(|v| {
+                let mut x = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+                if v.is_string() && x.starts_with(['=', '+', '-', '@']) { x.insert(0, '\''); }
+                format!("\"{}\"", x.replace('"', "\"\""))
+            }).collect();
+            text.push_str(&cells.join(","));
+            text.push_str("\r\n");
+        }
+        fs::write(folder.join(format!("{name}.csv")), text).map_err(s)?;
+    }
+    Ok(())
+}
+
+fn prune(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut autos: Vec<PathBuf> = entries.flatten().map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("auto-"))).collect();
+    autos.sort();
+    for old in autos.iter().rev().skip(30) { let _ = fs::remove_file(old); }
+}
+
+#[tauri::command(async)]
+fn sheets_sync(db: State<Db>, url: String, key: String) -> R<()> {
+    if !url.starts_with("https://script.google.com/macros/s/") {
+        return Err("Paste the web app URL from Google Apps Script.".into());
+    }
+    let tables = tables(&*db.conn.lock().map_err(s)?)?;
+    let body = serde_json::json!({ "key": key, "tables": tables }).to_string();
+    let reply = ureq::post(&url)
+        .timeout(std::time::Duration::from_secs(60))
+        .set("Content-Type", "text/plain")
+        .send_string(&body).map_err(s)?
+        .into_string().map_err(s)?;
+    if reply.trim() != "ok" {
+        return Err("Google did not accept the data. Check the script and set access to Anyone.".into());
+    }
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -196,12 +309,12 @@ fn main() {
             let file = dir.join("officedesk.db");
             let existed = file.exists();
             let conn = Connection::open(&file)?;
-            if existed { save_copy(&conn, &dir.join("backups"), "auto")?; }
+            if existed { save_copy(&conn, &dir.join("backups"), "auto")?; prune(&dir.join("backups")); }
             migrate(&conn)?;
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }

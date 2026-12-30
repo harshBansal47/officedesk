@@ -1,3 +1,6 @@
+import { Money } from "./CRM";
+import Today from "./Today";
+import SheetsSync from "./SheetsSync";
 import { useCallback, useEffect, useState, FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, ask } from "@tauri-apps/plugin-dialog";
@@ -28,10 +31,10 @@ const cents = (v: unknown) => {
     throw new Error("Enter an amount of 0 or more.");
   return Math.round(n * 100);
 };
-const TABS = ["Invoices", "Jobs", "Customers", "Services", "Settings"] as const;
+const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Money", "Settings"] as const;
 
 export default function App() {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Invoices");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Today");
   const [data, setData] = useState({
     customers: [] as Row[],
     services: [] as Row[],
@@ -45,7 +48,7 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   const [newSignal, setNewSignal] = useState(0);
 
-  const [preset, setPreset] = useState({ n: 0, tab: "", cust: "" });
+  const [preset, setPreset] = useState<{ n: number; tab: string; cust: string; view?: number; open?: number }>({ n: 0, tab: "", cust: "" });
   const [bizDirty, setBizDirty] = useState(false);
   const [businessImages, setBusinessImages] = useState({ logo: "", signature: "" });
   useDirty("settings", bizDirty);
@@ -70,6 +73,11 @@ export default function App() {
     setTab(tab);
     setPreset({ n: preset.n + 1, tab, cust });
   };
+
+  const go = useCallback((next: (typeof TABS)[number], extra: { view?: number; open?: number } = {}) => {
+    setTab(next);
+    setPreset((p) => ({ n: p.n + 1, tab: next, cust: "", ...extra }));
+  }, []);
 
   const load = useCallback(async () => {
     const [customers, services, invoices, biz, jobs] = await Promise.all([
@@ -109,6 +117,10 @@ export default function App() {
     const key = (e: KeyboardEvent) => {
       if ((!e.ctrlKey && !e.metaKey) || document.querySelector("dialog[open]"))
         return;
+      if (e.key === "j") {
+        e.preventDefault();
+        go("Jobs");
+      }
       if (e.key === "k") {
         e.preventDefault();
         setTab("Customers");
@@ -171,11 +183,13 @@ export default function App() {
   );
 
   const groups = [
-    ["Work", ["Invoices", "Jobs"]],
+    ["Work", ["Today", "Jobs", "Invoices", "Money"]],
     ["Directory", ["Customers", "Services"]],
     ["System", ["Settings"]],
   ] as const;
   const icons = {
+    Money: "M12 3v18M17 7c-2-3-10-3-10 1s10 3 10 8-8 4-10 1",
+    Today: "M3 11l9-8 9 8M5 10v11h14V10",
     Invoices: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
     Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-5",
     Customers: "M12 4a4 4 0 110 8 4 4 0 010-8zM4 21c0-8 16-8 16 0",
@@ -236,6 +250,8 @@ export default function App() {
             </button>
           </div>
         )}
+        {tab === "Today" && <Today data={data} go={go} />}
+        {tab === "Money" && <Money run={run} currency={data.biz.currency} locale={data.biz.locale} />}
         <div hidden={tab !== "Invoices"}>
           <Invoices
             customers={data.customers}
@@ -250,7 +266,7 @@ export default function App() {
         </div>
 
         <div hidden={tab !== "Jobs"}>
-          <Jobs
+          <Jobs onBilled={(view: number) => { setTab("Invoices"); setPreset((p) => ({ n: p.n + 1, tab: "Invoices", cust: "", view })); }}
             preset={preset}
             customers={data.customers}
             services={data.services}
@@ -262,7 +278,7 @@ export default function App() {
         </div>
 
         <div hidden={tab !== "Customers"}>
-          <Customers
+          <Customers preset={preset}
             customers={data.customers}
             invoices={data.invoices}
             jobs={data.jobs}
@@ -369,6 +385,7 @@ export default function App() {
             </div>
             <button>Save details</button>
           </form>
+          <SheetsSync data={data} />
           <section className="card mt-4 max-w-md">
             <h3 className="font-semibold">Backup and restore</h3>
             <p className="mb-2 text-(--muted)">
@@ -376,6 +393,11 @@ export default function App() {
             </p>
             <div className="flex gap-2">
               <button onClick={backup}>Back up to folder</button>
+              <button onClick={() => run(async () => {
+                const dir = await open({ directory: true, title: "Choose a folder for the export" });
+                if (!dir) throw new Error("No folder chosen.");
+                await invoke("export_csv", { dir });
+              }, "CSV files exported.")}>Export CSV</button>
               <button onClick={restore}>Restore a backup</button>
             </div>
           </section>

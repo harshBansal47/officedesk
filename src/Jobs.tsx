@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
+import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker,  Empty, Filters, PageHead, useDirty } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
@@ -11,7 +11,8 @@ type Props = {
   taxRate: number;
   biz: Row;
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
-  preset: { n: number; tab: string; cust: string };
+  preset: { n: number; tab: string; cust: string; open?: number };
+  onBilled: (invoiceId: number) => void;
 };
 const q = (sql: string, params: unknown[] = []) =>
   invoke<Row[]>("query", { sql, params });
@@ -48,6 +49,7 @@ export default function Jobs({
   biz,
   run,
   preset,
+  onBilled,
 }: Props) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [cust, setCust] = useState("");
@@ -62,9 +64,9 @@ export default function Jobs({
   useDirty("job", picked.length > 0);
   useEffect(() => {
     if (preset.tab === "Jobs") {
-      setCust(preset.cust);
-      setCreating(true);
-      setOpenId(null);
+      if (preset.cust) setCust(preset.cust);
+      setCreating(!preset.open);
+      setOpenId(preset.open ?? null);
     }
   }, [preset]);
   const once = async (fn: () => Promise<unknown>, done?: string) => {
@@ -118,8 +120,9 @@ export default function Jobs({
           .map((text) => ({ key: id(), text, done: false })),
       }));
       const [row] = await q(
-        "INSERT INTO jobs(customer,items) VALUES(?,?) RETURNING id",
+        "INSERT INTO jobs(customer_id,customer,items) VALUES(?,?,?) RETURNING id",
         [
+          c.id,
           customerSnapshot(c),
           JSON.stringify(lines),
         ],
@@ -130,22 +133,53 @@ export default function Jobs({
       setOpenId(row.id);
     }, "Job created.");
 
-  const bill = () =>
-    once(async () => {
-      if (
-        !(await ask(
-          "Create an invoice from this job? Quantity and price will be locked.",
-        ))
-      )
-        return;
+  const bill = async () => {
+    if (busy || !(await ask("Mark this job completed and create its invoice? Quantity and price will be locked."))) return;
+    let invoiceId = 0;
+    setBusy(true);
+    const ok = await run(async () => {
       const lines = items.map(({ tasks, tasksInitialized, ...line }) => line);
       const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price), 0);
       const tax = Math.round((sub * taxRate) / 100);
-      await q(
-        "INSERT INTO invoices(customer,items,tax,total,job_id,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      const [row] = await q(
+        "INSERT INTO invoices(customer,items,tax,total,job_id,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
         [job!.customer, JSON.stringify(lines), tax, sub + tax, job!.id, biz.tax_name || "Tax", taxRate || 0, biz.currency || "USD", biz.locale || "en-US", biz.payment_instructions || "", biz.terms || "", biz.signature_data ? 1 : 0],
       );
-    });
+      invoiceId = row.id;
+      await q("UPDATE jobs SET status='Completed', completed_at=CASE WHEN completed_at='' THEN ? ELSE completed_at END WHERE id=?", [new Date().toISOString(), job!.id]);
+    }, "Invoice created.");
+    setBusy(false);
+    if (ok) { setOpenId(null); onBilled(invoiceId); }
+  };
+  const repeat = () =>
+    once(async () => {
+      const lines = items.map((item) => ({
+        ...item, key: id(), tasksInitialized: true,
+        tasks: (item.tasks as Row[]).map((task) => ({ key: id(), text: task.text, state: "Pending", done: false })),
+      }));
+      const [row] = await q("INSERT INTO jobs(customer_id,customer,items) VALUES(?,?,?) RETURNING id", [job!.customer_id, job!.customer, JSON.stringify(lines)]);
+      setOpenId(row.id);
+    }, "New job created from the last one.");
+  const markAll = () =>
+    save(items.map((item) => ({
+      ...item, tasksInitialized: true,
+      tasks: (item.tasks as Row[]).map((task) =>
+        taskState(task) === "Pending" ? { ...task, state: "Completed", done: true, completedAt: new Date().toISOString() } : task),
+    })));
+  const chosen = customers.find((c) => String(c.id) === cust);
+  const last = chosen && jobs.find((x) => x.customer_id === chosen.id);
+  const sameAsLast = () =>
+    setPicked((JSON.parse(last!.items) as Row[]).map((item) => ({ ...item, checklist: ((item.tasks ?? []) as Row[]).map((x) => x.text).join("\n") })));
+  const addCustomer = async (form: HTMLFormElement) => {
+    const f = new FormData(form);
+    const name = String(f.get("name")).trim();
+    if (!name) return;
+    await once(async () => {
+      const [row] = await q("INSERT INTO customers(name,phone,email,address) VALUES(?,?,'','') RETURNING id", [name, String(f.get("phone")).trim()]);
+      setCust(String(row.id));
+      form.reset();
+    }, "Customer added.");
+  };
 
   const saveJobField = (field: string, value: unknown, done = "Job details saved.") =>
     run(() => q(`UPDATE jobs SET ${field}=? WHERE id=?`, [value, job!.id]), done);
@@ -199,11 +233,13 @@ export default function Jobs({
           <button onClick={() => run(() => invoke("print_page"))}>
             Print job sheet
           </button>
+          <button className="ghost" disabled={busy} onClick={repeat}>Repeat job</button>
+          {tasksInJob.some((x) => taskState(x) === "Pending") && <button className="ghost" disabled={busy} onClick={markAll}>Mark all done</button>}
           {job.invoice_id ? (
             <span className="p-2">Billed on invoice {job.invoice_id}</span>
           ) : (
             <button disabled={busy} onClick={bill}>
-              {busy ? "Working…" : "Create invoice"}
+              {busy ? "Working…" : "Complete and bill"}
             </button>
           )}
         </div>
@@ -264,34 +300,19 @@ export default function Jobs({
       </PageHead>
       {creating ? (
         <div className="card max-w-3xl">
-          <div className="mb-2 flex flex-wrap gap-2">
-            <CustomerPicker customers={customers} value={cust} onChange={setCust} />
-            <select
-              value=""
-              onChange={(e) => {
-                const s = services.find((s) => String(s.id) === e.target.value);
-                if (s) setPicked([...picked, s]);
-              }}
-            >
-              <option value="">Add service</option>
-              {services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <button onClick={create}>Create job</button>
+          <p className="mb-1 font-semibold">1. Customer</p>
+          <div className="mb-2 flex"><CustomerPicker customers={customers} value={cust} onChange={setCust} /></div>
+          {!cust && <form className="mb-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); addCustomer(e.currentTarget); }}>
+            <input name="name" placeholder="New customer name" required /><input name="phone" placeholder="Phone (optional)" /><button className="ghost" disabled={busy}>Add customer</button>
+          </form>}
+          {last && <button className="ghost mb-3" onClick={sameAsLast}>Same as last time</button>}
+          <p className="mb-1 font-semibold">2. Tap services</p>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {services.map((s) => <button key={s.id} className="ghost" onClick={() => setPicked([...picked, s])}>+ {s.name}</button>)}
+            {!services.length && <span>Add your services on the Services screen first.</span>}
           </div>
-          {picked.map((s, i) => (
-            <p key={i} className="mb-1">
-              <span className="mr-2">{s.name} <span className="text-sm text-(--muted)">{tasksForService(s.checklist).length} job steps</span></span>{" "}
-              <button
-                onClick={() => setPicked(picked.filter((_, j) => j !== i))}
-              >
-                Remove
-              </button>
-            </p>
-          ))}
+          {picked.map((s, i) => <p key={i} className="mb-1">{s.name} <button className="ghost ml-2" onClick={() => setPicked(picked.filter((_, n) => n !== i))}>Remove</button></p>)}
+          <button className="mt-2" disabled={busy || !chosen || !picked.length} onClick={create}>Save job</button>
         </div>
       ) : (
         <>
