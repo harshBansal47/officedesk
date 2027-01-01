@@ -1,3 +1,4 @@
+import { pageOf, Pager } from "./ui";
 import SharePdf from "./SharePdf";
 import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
@@ -55,6 +56,7 @@ export default function Invoices({ only,
   const [bulk, setBulk] = useState(false);
   const [cust, setCust] = useState("");
   const [lines, setLines] = useState<Row[]>([]);
+  const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [saving, setSaving] = useState(false);
@@ -353,8 +355,8 @@ export default function Invoices({ only,
   const printable = shown.filter((v) => !v.voided_at);
   if (bulk)
     return (
-      <BulkPrint title="Invoices" count={printable.length} run={run} onBack={() => setBulk(false)}>
-        {printable.map((d) => <div key={d.id} className="sheet"><Invoices only={d.id} customers={customers} services={services} invoices={invoices} biz={biz} loading={false} newSignal={0} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
+      <BulkPrint title="Invoices" count={Math.min(printable.length, 200)} run={run} onBack={() => setBulk(false)}>
+        {printable.slice(0, 200).map((d) => <div key={d.id} className="sheet"><Invoices only={d.id} customers={customers} services={services} invoices={invoices} biz={biz} loading={false} newSignal={0} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
       </BulkPrint>
     );
   return <>
@@ -363,9 +365,10 @@ export default function Invoices({ only,
     </PageHead>
     <p className="mb-3 text-(--muted)">Invoices are created automatically with each job.</p>
     <input aria-label="Search invoices" placeholder="Search customer, phone or number" className="mb-3 w-72" value={search} onChange={(e) => setSearch(e.target.value)} />
-    {shown.length ? <div className="card">{shown.map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
+    {shown.length ? <div className="card">{pageOf(shown, page).map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
       <span className="flex-1">{customerName(v.customer)}<small>Invoice {v.id}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>
       <span>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</span></button>)}</div>
       : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Create a job and its invoice appears here."}</Empty>}
+    <Pager total={shown.length} page={page} setPage={setPage} />
   </>;
 }

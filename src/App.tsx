@@ -2,7 +2,7 @@ import TopBar from "./TopBar";
 import Today from "./Today";
 import ExcelSync from "./ExcelSync";
 import SheetsSync from "./SheetsSync";
-import { useCallback, useEffect, useState, FormEvent } from "react";
+import { useCallback, useEffect, useState, useRef, FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, ask } from "@tauri-apps/plugin-dialog";
 
@@ -82,18 +82,35 @@ export default function App() {
     setPreset((p) => ({ n: p.n + 1, tab: next, cust: "", ...extra }));
   }, []);
 
-  const load = useCallback(async () => {
-    const [customers, services, technicians, invoices, biz, jobs] = await Promise.all([
-      q("SELECT * FROM customers ORDER BY name"),
-      q("SELECT * FROM services ORDER BY name"),
-      q("SELECT * FROM technicians ORDER BY name"),
-      q("SELECT * FROM invoices ORDER BY id DESC"),
-      q("SELECT * FROM business"),
-      q(
-        "SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC",
-      ),
-    ]);
-    setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
+  // After the first load, only rows that changed are read again.
+  const cache = useRef<Record<string, Row[]> | null>(null);
+  const loading_ = useRef(Promise.resolve());
+  const load = useCallback(() => {
+    const next = loading_.current.catch(() => {}).then(async () => {
+      try {
+        const changed = await q("DELETE FROM temp.changed RETURNING tbl,id");
+        const merge = async (name: string, sql: string, order: (x: Row, y: Row) => number) => {
+          const old = cache.current?.[name];
+          const ids = new Set(changed.filter((r) => r.tbl === name).map((r) => r.id));
+          if (old && !ids.size) return old;
+          if (!old) return (await q(sql)).sort(order);
+          const rows = await q(`SELECT * FROM (${sql}) WHERE id IN (SELECT value FROM json_each(?))`, [JSON.stringify([...ids])]);
+          return old.filter((r) => !ids.has(r.id)).concat(rows).sort(order);
+        };
+        const newest = (x: Row, y: Row) => y.id - x.id;
+        const customers = await merge("customers", "SELECT * FROM customers", (x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+        const invoices = await merge("invoices", "SELECT * FROM invoices", newest);
+        const jobs = await merge("jobs", "SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id", newest);
+        const [services, technicians, biz] = await Promise.all([q("SELECT * FROM services ORDER BY name"), q("SELECT * FROM technicians ORDER BY name"), q("SELECT * FROM business")]);
+        cache.current = { customers, invoices, jobs };
+        setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
+      } catch (e) {
+        cache.current = null; // read everything again next time
+        throw e;
+      }
+    });
+    loading_.current = next;
+    return next;
   }, []);
   const run = async (fn: () => Promise<unknown>, done = "") => {
     try {
@@ -177,6 +194,7 @@ export default function App() {
       )
         throw new Error("Restore cancelled.");
       await invoke("restore", { path });
+    cache.current = null;
     }, "Backup restored.");
 
   const found = data.customers.filter((c) =>

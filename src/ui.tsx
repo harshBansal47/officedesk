@@ -218,3 +218,18 @@ export function Drawer({
     </dialog>
   );
 }
+
+export const pageOf = <T,>(list: T[], page: number) => {
+  const p = Math.min(page, Math.max(0, Math.ceil(list.length / 50) - 1));
+  return list.slice(p * 50, (p + 1) * 50);
+};
+export function Pager({ total, page, setPage }: { total: number; page: number; setPage: (p: number) => void }) {
+  const pages = Math.ceil(total / 50);
+  const p = Math.min(page, pages - 1);
+  if (pages < 2) return null;
+  return <div className="no-print mt-3 flex items-center justify-end gap-2">
+    <button type="button" className="ghost" disabled={p === 0} onClick={() => setPage(p - 1)}>Previous</button>
+    <span>Page {p + 1} of {pages}</span>
+    <button type="button" className="ghost" disabled={p + 1 >= pages} onClick={() => setPage(p + 1)}>Next</button>
+  </div>;
+}

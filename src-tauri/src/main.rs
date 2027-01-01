@@ -135,6 +135,22 @@ UPDATE jobs SET technician_id=(SELECT id FROM technicians WHERE lower(trim(name)
 PRAGMA user_version = 10;
 COMMIT;";
 
+// Notes which rows change, so the screen reloads only those.
+const TRACK: &str = "
+CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
+CREATE TEMP TRIGGER track_customers_INSERT AFTER INSERT ON main.customers BEGIN INSERT INTO changed VALUES('customers',NEW.id); END;
+CREATE TEMP TRIGGER track_customers_UPDATE AFTER UPDATE ON main.customers BEGIN INSERT INTO changed VALUES('customers',NEW.id); END;
+CREATE TEMP TRIGGER track_customers_DELETE AFTER DELETE ON main.customers BEGIN INSERT INTO changed VALUES('customers',OLD.id); END;
+CREATE TEMP TRIGGER track_jobs_INSERT AFTER INSERT ON main.jobs BEGIN INSERT INTO changed VALUES('jobs',NEW.id); END;
+CREATE TEMP TRIGGER track_jobs_UPDATE AFTER UPDATE ON main.jobs BEGIN INSERT INTO changed VALUES('jobs',NEW.id); END;
+CREATE TEMP TRIGGER track_jobs_DELETE AFTER DELETE ON main.jobs BEGIN INSERT INTO changed VALUES('jobs',OLD.id); END;
+CREATE TEMP TRIGGER track_invoices_INSERT AFTER INSERT ON main.invoices BEGIN INSERT INTO changed VALUES('invoices',NEW.id); INSERT INTO changed VALUES('jobs',NEW.job_id); END;
+CREATE TEMP TRIGGER track_invoices_UPDATE AFTER UPDATE ON main.invoices BEGIN INSERT INTO changed VALUES('invoices',NEW.id); INSERT INTO changed VALUES('jobs',NEW.job_id); END;
+CREATE TEMP TRIGGER track_invoices_DELETE AFTER DELETE ON main.invoices BEGIN INSERT INTO changed VALUES('invoices',OLD.id); INSERT INTO changed VALUES('jobs',OLD.job_id); END;
+CREATE TEMP TRIGGER track_staff_UPDATE AFTER UPDATE ON main.technicians BEGIN INSERT INTO changed SELECT 'jobs',id FROM jobs WHERE technician_id=OLD.id; END;
+CREATE TEMP TRIGGER track_staff_DELETE AFTER DELETE ON main.technicians BEGIN INSERT INTO changed SELECT 'jobs',id FROM jobs WHERE technician_id=OLD.id; END;
+";
+
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
@@ -152,7 +168,7 @@ fn migrate(c: &Connection) -> R<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn query(db: State<Db>, sql: String, params: Vec<Value>) -> R<Vec<Map<String, Value>>> {
     let conn = db.conn.lock().map_err(s)?;
     let mut st = conn.prepare(&sql).map_err(s)?;
@@ -181,12 +197,13 @@ fn query(db: State<Db>, sql: String, params: Vec<Value>) -> R<Vec<Map<String, Va
     Ok(out)
 }
 
-fn save_copy(conn: &Connection, dir: &Path, prefix: &str) -> R<()> {
+// Each folder holds one copy per name. It is written beside the old one and then swapped in.
+fn save_copy(conn: &Connection, dir: &Path, name: &str) -> R<()> {
     fs::create_dir_all(dir).map_err(s)?;
-    let stamp: String = conn.query_row("SELECT strftime('%Y%m%d-%H%M%f','now','localtime')", [], |r| r.get(0)).map_err(s)?;
-    let file = dir.join(format!("{prefix}-{stamp}.db"));
-    conn.execute("VACUUM INTO ?1", [file.to_string_lossy()]).map_err(s)?;
-    Ok(())
+    let temp = dir.join(format!("{name}.tmp"));
+    let _ = fs::remove_file(&temp);
+    conn.execute("VACUUM INTO ?1", [temp.to_string_lossy()]).map_err(s)?;
+    fs::rename(&temp, dir.join(format!("{name}.db"))).map_err(s)
 }
 
 fn validate(path: &str) -> R<()> {
@@ -237,17 +254,21 @@ fn validate(path: &str) -> R<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn backup(db: State<Db>, dir: String) -> R<()> {
     save_copy(&*db.conn.lock().map_err(s)?, Path::new(&dir), "officedesk-backup")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restore(db: State<Db>, path: String) -> R<()> {
-    validate(&path)?;
+    // Work from a copy, because the chosen file may be the backup that is about to be replaced.
+    let source = db.dir.join("restore.tmp");
+    fs::copy(&path, &source).map_err(s)?;
+    validate(&source.to_string_lossy())?;
     let mut conn = db.conn.lock().map_err(s)?;
-    save_copy(&conn, &db.dir.join("backups"), "before-restore")?;
-    conn.restore(DatabaseName::Main, &path, None::<fn(rusqlite::backup::Progress)>).map_err(s)?;
+    save_copy(&conn, &db.dir.join("backups"), "backup")?;
+    conn.restore(DatabaseName::Main, &source, None::<fn(rusqlite::backup::Progress)>).map_err(s)?;
+    let _ = fs::remove_file(&source);
     migrate(&conn)
 }
 
@@ -309,12 +330,13 @@ fn export_csv(db: State<Db>, dir: String) -> R<()> {
     Ok(())
 }
 
+// Removes the dated copies made by earlier versions.
 fn prune(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut autos: Vec<PathBuf> = entries.flatten().map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("auto-"))).collect();
-    autos.sort();
-    for old in autos.iter().rev().skip(30) { let _ = fs::remove_file(old); }
+    for path in entries.flatten().map(|e| e.path()) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(".db") && (name.starts_with("auto-") || name.starts_with("before-")) { let _ = fs::remove_file(&path); }
+    }
 }
 
 #[tauri::command(async)]
@@ -337,7 +359,7 @@ fn sheets_sync(db: State<Db>, url: String, key: String) -> R<()> {
 
 #[tauri::command]
 fn safety_copy(db: State<Db>) -> R<()> {
-    save_copy(&*db.conn.lock().map_err(s)?, &db.dir.join("backups"), "before-import")
+    save_copy(&*db.conn.lock().map_err(s)?, &db.dir.join("backups"), "backup")
 }
 
 #[tauri::command]
@@ -403,8 +425,9 @@ fn main() {
             let file = dir.join("officedesk.db");
             let existed = file.exists();
             let conn = Connection::open(&file)?;
-            if existed { save_copy(&conn, &dir.join("backups"), "auto")?; prune(&dir.join("backups")); }
+            if existed { save_copy(&conn, &dir.join("backups"), "backup")?; prune(&dir.join("backups")); }
             migrate(&conn)?;
+            conn.execute_batch(TRACK)?;
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
@@ -450,6 +473,16 @@ mod tests {
         c.execute_batch("INSERT INTO customers(name,phone) VALUES('=Ann','+1555')").unwrap();
         write_xlsx(&c, &path).unwrap();
         assert!(fs::metadata(&path).unwrap().len() > 0);
+    }
+
+    #[test]
+    fn changed_rows_are_noted() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(TRACK).unwrap();
+        c.execute_batch("INSERT INTO jobs(customer,items) VALUES('Ann','[]')").unwrap();
+        assert!(count(&c, "SELECT COUNT(*) FROM temp.changed WHERE tbl='jobs'") > 0);
+        assert!(count(&c, "SELECT COUNT(*) FROM temp.changed WHERE tbl='invoices'") > 0);
     }
 
     #[test]

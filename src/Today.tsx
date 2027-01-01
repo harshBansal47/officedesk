@@ -1,3 +1,4 @@
+import { pageOf, Pager } from "./ui";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Badge, customerName } from "./ui";
@@ -11,6 +12,7 @@ export default function Today({ data, run, go }: Props) {
   const [stage, setStage] = useState("New");
   const [picking, setPicking] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [page, setPage] = useState(0);
   const money = (v: number) => {
     try { return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v / 100); }
     catch { return (v / 100).toFixed(2); }
@@ -32,10 +34,9 @@ export default function Today({ data, run, go }: Props) {
   const completedToday = jobs.filter((job) => job.status === "Completed" && job.completed_at && new Date(job.completed_at).toLocaleDateString() === localToday).length;
   // Customers whose latest job is more than 60 days old.
   const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
-  const winBack = customers.filter((c) => {
-    const theirs = jobs.filter((j) => j.customer_id === c.id);
-    return theirs.length > 0 && theirs.every((j) => j.date < cutoff);
-  }).slice(0, 4);
+  const latest = new Map<number, string>();
+  for (const j of jobs) if (!latest.has(j.customer_id) || j.date > latest.get(j.customer_id)!) latest.set(j.customer_id, j.date);
+  const winBack = customers.filter((c) => latest.has(c.id) && latest.get(c.id)! < cutoff).slice(0, 4);
 
   return <div className="mx-auto max-w-5xl">
     <section className="hero">
@@ -60,7 +61,7 @@ export default function Today({ data, run, go }: Props) {
       {stages.map((s) => <button key={s.title} aria-pressed={stage === s.title} className={`pill ${stage === s.title ? "" : "ghost"}`} onClick={() => { setStage(s.title); setShowAll(false); }}>{s.title} · {s.rows.length}</button>)}
     </div>
     <section className="card">
-      {(showAll ? current.rows : current.rows.slice(0, 20)).map((r) => <div key={r.id} className="border-b border-(--line)">
+      {pageOf(current.rows, page).map((r) => <div key={r.id} className="border-b border-(--line)">
         <button className="row" aria-expanded={picking === r.id} onClick={() => setPicking(picking === r.id ? null : r.id)}>
           <span className="avatar">{customerName(r.customer).slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>Job {r.id}{r.scheduled_at ? ` · ${r.scheduled_at.replace("T", " ")}` : ""}{r.assigned_technician ? ` · ${r.assigned_technician}` : ""}</small></span><Badge status={r.status || "Created"} />
@@ -74,7 +75,7 @@ export default function Today({ data, run, go }: Props) {
         </div>}
       </div>)}
       {!current.rows.length && <p className="text-(--muted)">Nothing in this stage.</p>}
-      {current.rows.length > 20 && <button className="ghost mt-3" onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer" : `Show all ${current.rows.length} jobs`}</button>}
+      <Pager total={current.rows.length} page={page} setPage={setPage} />
     </section>
     {winBack.length > 0 && <>
       <h3 className="section-title">Invite them back</h3>

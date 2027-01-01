@@ -24,7 +24,7 @@ export default function ExcelSync({ data }: { data: unknown }) {
   // Runs after the app reloads its data, a moment later so quick edits are saved together.
   useEffect(() => {
     if (!on || !path) return;
-    const t = setTimeout(sync, 2000);
+    const t = setTimeout(sync, 60000);
     return () => clearTimeout(t);
   }, [data, on, path]);
 

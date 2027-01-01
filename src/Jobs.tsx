@@ -1,3 +1,4 @@
+import { pageOf, Pager } from "./ui";
 import SharePdf from "./SharePdf";
 import NewJob from "./NewJob";
 import BulkPrint from "./BulkPrint";
@@ -62,6 +63,7 @@ export default function Jobs({ onGenerated, only,
   const [bulk, setBulk] = useState(false);
   const [cust, setCust] = useState("");
   const [picked, setPicked] = useState<Row[]>([]);
+  const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [creating, setCreating] = useState(false);
@@ -241,8 +243,8 @@ export default function Jobs({ onGenerated, only,
 
   if (bulk)
     return (
-      <BulkPrint title="Jobs" count={shown.length} run={run} onBack={() => setBulk(false)}>
-        {shown.map((d) => <div key={d.id} className="sheet"><Jobs onGenerated={onGenerated} only={d.id} customers={customers} services={services} technicians={technicians} jobs={jobs} taxRate={taxRate} biz={biz} onBilled={onBilled} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
+      <BulkPrint title="Jobs" count={Math.min(shown.length, 200)} run={run} onBack={() => setBulk(false)}>
+        {shown.slice(0, 200).map((d) => <div key={d.id} className="sheet"><Jobs onGenerated={onGenerated} only={d.id} customers={customers} services={services} technicians={technicians} jobs={jobs} taxRate={taxRate} biz={biz} onBilled={onBilled} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
       </BulkPrint>
     );
 
@@ -276,7 +278,7 @@ export default function Jobs({ onGenerated, only,
           <table className="w-full">
             <thead><tr><th>Job</th><th>Created</th><th>Customer</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th /></tr></thead>
             <tbody>
-              {shown.map((j) => (
+              {pageOf(shown, page).map((j) => (
                 <tr key={j.id}>
                   <td>Job {j.id}</td>
                   <td>{j.date}</td>
@@ -291,6 +293,7 @@ export default function Jobs({ onGenerated, only,
               ))}
             </tbody>
           </table>
+            <Pager total={shown.length} page={page} setPage={setPage} />
           {!shown.length && (
             <Empty>
               {jobs.length

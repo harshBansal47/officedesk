@@ -48,7 +48,7 @@ export default function SheetsSync({ data }: { data: unknown }) {
   // Runs after the app reloads its data, waiting 5 seconds so quick edits are sent together.
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(sync, 5000);
+    const t = setTimeout(sync, 60000);
     return () => clearTimeout(t);
   }, [data, on]);
 
