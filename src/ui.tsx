@@ -18,6 +18,14 @@ export const PageHead = ({
     <div className="flex gap-2">{children}</div>
   </header>
 );
+export const BackButton = ({ onClick, label = "Back" }: { onClick: () => void; label?: string }) => (
+  <button type="button" className="ghost inline-flex items-center gap-1.5" onClick={onClick} aria-label={label}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 12H5M11 18l-6-6 6-6" />
+    </svg>
+    <span>{label}</span>
+  </button>
+);
 export const Badge = ({ status }: { status: string }) => (
   <span
     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${["Paid", "Billed", "Completed"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["Partial", "Partially paid", "In Progress"].includes(status) ? "bg-amber-100 text-amber-900" : ["Overdue", "Cancelled"].includes(status) ? "bg-rose-100 text-rose-900" : status === "Scheduled" ? "bg-sky-100 text-sky-900" : "bg-slate-200 text-slate-800"}`}
