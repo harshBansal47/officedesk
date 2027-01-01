@@ -7,7 +7,7 @@ use tauri::{Manager, State};
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
 // Newest database version. Raise it together with each new upgrade step.
-const LATEST: i64 = 11;
+const LATEST: i64 = 12;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -141,6 +141,21 @@ ALTER TABLE technicians ADD COLUMN photo_data TEXT NOT NULL DEFAULT '';
 PRAGMA user_version = 11;
 COMMIT;";
 
+const V12: &str = "
+BEGIN;
+ALTER TABLE jobs ADD COLUMN order_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN invoice_number TEXT NOT NULL DEFAULT '';
+UPDATE jobs SET order_number='ORD-' || replace(substr(date,1,10),'-','') || '-' || printf('%04d',(SELECT COUNT(*) FROM jobs prior WHERE prior.date=jobs.date AND prior.id<=jobs.id));
+UPDATE invoices SET invoice_number='INV-' || replace(substr(date,1,10),'-','') || '-' || printf('%04d',(SELECT COUNT(*) FROM invoices prior WHERE prior.date=invoices.date AND prior.id<=invoices.id));
+CREATE TRIGGER job_number AFTER INSERT ON jobs WHEN NEW.order_number='' BEGIN
+ UPDATE jobs SET order_number='ORD-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT COUNT(*) FROM jobs WHERE substr(date,1,10)=substr(NEW.date,1,10))) WHERE id=NEW.id;
+END;
+CREATE TRIGGER invoice_number AFTER INSERT ON invoices WHEN NEW.invoice_number='' BEGIN
+ UPDATE invoices SET invoice_number='INV-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT COUNT(*) FROM invoices WHERE substr(date,1,10)=substr(NEW.date,1,10))) WHERE id=NEW.id;
+END;
+PRAGMA user_version = 12;
+COMMIT;";
+
 // Notes which rows change, so the screen reloads only those.
 const TRACK: &str = "
 CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
@@ -172,6 +187,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 8 { c.execute_batch(V9).map_err(s)?; }
     if version(c)? == 9 { c.execute_batch(V10).map_err(s)?; }
     if version(c)? == 10 { c.execute_batch(V11).map_err(s)?; }
+    if version(c)? == 11 { c.execute_batch(V12).map_err(s)?; }
     Ok(())
 }
 
@@ -250,6 +266,10 @@ fn validate(path: &str) -> R<()> {
     }
     if v >= 11 {
         c.prepare("SELECT photo_data FROM technicians").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+    }
+    if v >= 12 {
+        c.prepare("SELECT order_number FROM jobs").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        c.prepare("SELECT invoice_number FROM invoices").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
     if v >= 5 {
         for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
@@ -423,7 +443,17 @@ fn excel_sync(db: State<Db>, path: String) -> R<()> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) {
         return Err("Choose a file ending in .xlsx.".into());
     }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(s)?;
+    }
     write_xlsx(&*db.conn.lock().map_err(s)?, &path)
+}
+
+#[tauri::command(async)]
+fn default_excel_path(app: tauri::AppHandle) -> R<String> {
+    let folder = app.path().document_dir().map_err(s)?.join("OfficeDesk");
+    fs::create_dir_all(&folder).map_err(s)?;
+    Ok(folder.join("OfficeDesk.xlsx").to_string_lossy().into_owned())
 }
 
 fn main() {
@@ -441,7 +471,7 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, safety_copy, save_pdf])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, default_excel_path, safety_copy, save_pdf])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }

@@ -9,22 +9,44 @@ export default function ExcelSync({ data }: { data: unknown }) {
   const [path, setPath] = useState(() => load("excelPath"));
   const [on, setOn] = useState(() => load("excelOn") === "1");
   const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
   const queue = useRef(Promise.resolve());
 
+  useEffect(() => {
+    if (path) return;
+    let active = true;
+    invoke<string>("default_excel_path")
+      .then((defaultPath) => {
+        if (!active) return;
+        setPath(defaultPath);
+        store("excelPath", defaultPath);
+        setOn(true);
+        store("excelOn", "1");
+        invoke("excel_sync", { path: defaultPath })
+          .then(() => setStatus(`Created and saved ${new Date().toLocaleTimeString()}`))
+          .catch((error) => setStatus(`Could not create Excel file: ${error}`));
+      })
+      .catch((error) => setStatus(`Could not create Excel file: ${error}`));
+    return () => { active = false; };
+  }, []);
+
   const sync = () => {
+    if (saving) return;
+    setSaving(true);
+    setStatus("Saving Excel file…");
     queue.current = queue.current.then(async () => {
       try {
         await invoke("excel_sync", { path });
-        setStatus(`Last saved ${new Date().toLocaleTimeString()}`);
+        setStatus(`Saved successfully at ${new Date().toLocaleTimeString()}`);
       } catch (e) {
-        setStatus(`Not saved: ${e}`);
+        setStatus(`Could not save: ${e}`);
       }
-    });
+    }).finally(() => setSaving(false));
   };
   // Runs after the app reloads its data, a moment later so quick edits are saved together.
   useEffect(() => {
     if (!on || !path) return;
-    const t = setTimeout(sync, 60000);
+    const t = setTimeout(sync, 5000);
     return () => clearTimeout(t);
   }, [data, on, path]);
 
@@ -41,14 +63,17 @@ export default function ExcelSync({ data }: { data: unknown }) {
     <section className="card mt-4 max-w-2xl">
       <h3 className="font-semibold">Excel file on this computer</h3>
       <p className="mb-2 text-(--muted)">
-        Keeps one .xlsx file up to date with your customers, services, jobs and invoices. No internet needed. Edits made in the file are overwritten.
+        Keeps one .xlsx file up to date with your customers, services, orders and invoices. No internet needed. Edits made in the file are overwritten.
       </p>
+      {!path && <p className="mb-2 text-xs text-(--muted)">No file selected: OfficeDesk creates and updates a default Excel file automatically.</p>}
       {path && <p className="mb-2 break-all text-xs">{path}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={choose}>{path ? "Change file" : "Choose where to save"}</button>
+        <button type="button" onClick={choose}>{path ? "Change file" : "Choose another file"}</button>
         {path && <label className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked)} />Keep file updated</label>}
-        {on && <button type="button" className="ghost" onClick={sync}>Save now</button>}
-        <span role="status">{status}</span>
+        {on && <button type="button" className="ghost" disabled={saving} onClick={sync}>{saving ? "Saving…" : "Save now"}</button>}
+        <span role="status" className={status.startsWith("Could") ? "text-(--danger)" : "text-(--muted)"}>
+          {status}
+        </span>
       </div>
     </section>
   );
