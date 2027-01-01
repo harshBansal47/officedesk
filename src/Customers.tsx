@@ -2,7 +2,7 @@ import ImportCustomers from "./ImportCustomers";
 import { useEffect, useState } from "react";
 import { Notes } from "./CRM";
 import { invoke } from "@tauri-apps/api/core";
-import { customerName, Drawer, Empty, PageHead } from "./ui";
+import { BackButton, customerName, Drawer, Empty, PageHead } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -68,9 +68,7 @@ export default function Customers({ preset,
       {c ? (
         <>
           <PageHead crumb="Directory / Customers / Profile" title={c.name}>
-            <button className="ghost" onClick={() => setOpenId(null)}>
-              Back
-            </button>
+            <BackButton onClick={() => setOpenId(null)} />
             <button className="ghost" onClick={() => edit(c)}>
               Edit
             </button>
@@ -160,17 +158,23 @@ export default function Customers({ preset,
           onClose={() => setForm(null)}
           onSave={save}
         >
-          {FIELDS.map((f) => (
+          {FIELDS.filter((f) => f !== "company").map((f) => (
             <label key={f} className="capitalize">
-                {f === "company" ? "Company" : f}
+              {f}
               <input
                 className="block w-full"
                 required={f === "name"}
-                type={f === "email" ? "email" : "text"}
+                type={f === "email" ? "email" : f === "phone" ? "tel" : "text"}
+                maxLength={f === "phone" ? 10 : undefined}
                 value={form[f] ?? ""}
                 onChange={(e) => {
                   setDirty(true);
-                  setForm({ ...form, [f]: e.target.value });
+                  setForm({
+                    ...form,
+                    [f]: f === "phone"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 10)
+                      : e.target.value,
+                  });
                 }}
               />
             </label>
