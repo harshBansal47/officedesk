@@ -143,14 +143,25 @@ export default function Customers({ preset,
               <thead><tr><th>Customer</th><th>Phone</th><th>Email</th><th>Address</th><th /></tr></thead>
               <tbody>
                 {pageRows.map((x) => (
-                  <tr key={x.id}>
+                  <tr
+                    key={x.id}
+                    className="cursor-pointer"
+                    tabIndex={0}
+                    onClick={() => setOpenId(x.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenId(x.id);
+                      }
+                    }}
+                  >
                     <td>
                       <button className="ghost" onClick={() => setOpenId(x.id)}>{x.name}</button>
                     </td>
                     <td>{x.phone}</td>
                     <td>{x.email}</td>
                     <td>{x.address}</td>
-                    <td><button className="ghost" onClick={() => start("Jobs", String(x.id))}>New order</button></td>
+                    <td onClick={(event) => event.stopPropagation()}><button className="ghost" onClick={() => start("Jobs", String(x.id))}>New order</button></td>
                   </tr>
                 ))}
               </tbody>
