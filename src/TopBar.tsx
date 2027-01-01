@@ -2,9 +2,14 @@ import { useState } from "react";
 import { customerName } from "./ui";
 
 type Row = Record<string, any>;
-type Props = { data: { customers: Row[]; jobs: Row[]; invoices: Row[] }; go: (tab: "Customers" | "Jobs" | "Invoices", extra?: { view?: number; open?: number }) => void };
+type Props = {
+  data: { customers: Row[]; jobs: Row[]; invoices: Row[] };
+  go: (tab: "Customers" | "Jobs" | "Invoices", extra?: { view?: number; open?: number }) => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+};
 
-export default function TopBar({ data, go }: Props) {
+export default function TopBar({ data, go, onRefresh, refreshing }: Props) {
   const [text, setText] = useState("");
   const t = text.trim().toLowerCase();
   const hit = (s: string) => s.toLowerCase().includes(t);
@@ -23,6 +28,9 @@ export default function TopBar({ data, go }: Props) {
           {!results.length && <p>No matches.</p>}
         </div>}
       </div>
+      <button type="button" className="ghost" onClick={onRefresh} disabled={refreshing}>
+        {refreshing ? "Refreshing…" : "Refresh"}
+      </button>
       <button className="cta" onClick={() => go("Jobs")}>+ New job</button>
     </div>
   );

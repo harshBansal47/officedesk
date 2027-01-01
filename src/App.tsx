@@ -50,6 +50,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [newSignal, setNewSignal] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [preset, setPreset] = useState<{ n: number; tab: string; cust: string; view?: number; open?: number }>({ n: 0, tab: "", cust: "" });
   const [bizDirty, setBizDirty] = useState(false);
@@ -85,9 +86,23 @@ export default function App() {
   // After the first load, only rows that changed are read again.
   const cache = useRef<Record<string, Row[]> | null>(null);
   const loading_ = useRef(Promise.resolve());
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     const next = loading_.current.catch(() => {}).then(async () => {
       try {
+        if (force) {
+          await q("DELETE FROM temp.changed");
+          const [customers, invoices, jobs, services, technicians, biz] = await Promise.all([
+            q("SELECT * FROM customers ORDER BY name"),
+            q("SELECT * FROM invoices ORDER BY id DESC"),
+            q("SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC"),
+            q("SELECT * FROM services ORDER BY name"),
+            q("SELECT * FROM technicians ORDER BY name"),
+            q("SELECT * FROM business"),
+          ]);
+          cache.current = { customers, invoices, jobs };
+          setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
+          return;
+        }
         const changed = await q("DELETE FROM temp.changed RETURNING tbl,id");
         const merge = async (name: string, sql: string, order: (x: Row, y: Row) => number) => {
           const old = cache.current?.[name];
@@ -126,6 +141,27 @@ export default function App() {
       return false;
     }
   };
+  const refreshData = useCallback(async () => {
+    if (refreshing) return;
+    if (dirtyKeys.size) {
+      setFailed(true);
+      setMsg("Save or cancel your unsaved changes before refreshing.");
+      return;
+    }
+    setRefreshing(true);
+    setMsg("");
+    setFailed(false);
+    try {
+      cache.current = null;
+      await load(true);
+      setMsg("Refreshed.");
+    } catch (e) {
+      setFailed(true);
+      setMsg(`Could not refresh: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load, refreshing]);
   useEffect(() => {
     run(async () => {}).then(() => setLoading(false));
   }, []);
@@ -136,6 +172,11 @@ export default function App() {
   }, [msg, failed]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "F5") {
+        e.preventDefault();
+        void refreshData();
+        return;
+      }
       if ((!e.ctrlKey && !e.metaKey) || document.querySelector("dialog[open]"))
         return;
       if (e.key === "j") {
@@ -154,7 +195,7 @@ export default function App() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, []);
+  }, [refreshData]);
 
   const submit =
     (fn: (f: Record<string, string>) => Promise<unknown>) =>
@@ -259,7 +300,7 @@ export default function App() {
         </p>
       </nav>
       <main className="min-w-0 flex-1 overflow-auto p-5 print:overflow-visible">
-        <TopBar data={data} go={go} />
+        <TopBar data={data} go={go} onRefresh={() => void refreshData()} refreshing={refreshing} />
         {msg && (
           <div
             role={failed ? "alert" : "status"}
@@ -325,25 +366,29 @@ export default function App() {
               e.preventDefault();
               const f = Object.fromEntries(new FormData(e.currentTarget));
               run(
-                () =>
-                  q("UPDATE business SET name=?, contact=?, tax_rate=?, address=?, email=?, phone=?, website=?, tax_id=?, owner_name=?, tax_name=?, currency=?, locale=?, payment_instructions=?, terms=?, logo_data=?, signature_data=?", [
-                    f.name,
-                    f.contact,
-                    Number(f.tax),
-                    f.address,
-                    f.email,
-                    f.phone,
-                    f.website,
-                    f.tax_id,
-                    f.owner_name,
-                    f.tax_name,
-                    f.currency,
-                    f.locale,
-                    f.payment_instructions,
-                    f.terms,
+                () => {
+                  const taxRate = Number(f.tax);
+                  if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100)
+                    throw new Error("Tax rate must be between 0 and 100.");
+                  return q("UPDATE business SET name=?, contact=?, tax_rate=?, address=?, email=?, phone=?, website=?, tax_id=?, owner_name=?, tax_name=?, currency=?, locale=?, payment_instructions=?, terms=?, logo_data=?, signature_data=?", [
+                    String(f.name).trim(),
+                    String(f.contact).trim(),
+                    taxRate,
+                    String(f.address).trim(),
+                    String(f.email).trim(),
+                    String(f.phone).trim(),
+                    String(f.website).trim(),
+                    String(f.tax_id).trim(),
+                    String(f.owner_name).trim(),
+                    String(f.tax_name).trim(),
+                    String(f.currency).trim().toUpperCase(),
+                    String(f.locale).trim(),
+                    String(f.payment_instructions).trim(),
+                    String(f.terms).trim(),
                     businessImages.logo,
                     businessImages.signature,
-                  ]),
+                  ]);
+                },
                 "Saved.",
               ).then((ok) => ok && setBizDirty(false));
             }}
@@ -353,31 +398,49 @@ export default function App() {
               <input
                 name="name"
                 className="block w-full"
+                maxLength={150}
                 defaultValue={data.biz.name}
               />
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
             <label>
               Business address
-              <textarea name="address" rows={3} className="block w-full" defaultValue={data.biz.address} />
+              <textarea name="address" rows={3} maxLength={500} className="block w-full" defaultValue={data.biz.address} />
             </label>
             <label>
               Legacy contact details
               <textarea
                 name="contact"
                 rows={3}
+                maxLength={500}
                 className="block w-full"
                 defaultValue={data.biz.contact}
               />
             </label>
-            <label>Business email<input name="email" type="email" className="block w-full" defaultValue={data.biz.email} /></label>
-            <label>Business phone<input name="phone" className="block w-full" defaultValue={data.biz.phone} /></label>
-            <label>Website<input name="website" type="url" className="block w-full" defaultValue={data.biz.website} placeholder="https://" /></label>
-            <label>Business registration / tax ID<input name="tax_id" className="block w-full" defaultValue={data.biz.tax_id} /></label>
-            <label>Owner name<input name="owner_name" className="block w-full" defaultValue={data.biz.owner_name} /></label>
+            <label>Business email<input name="email" type="email" maxLength={254} className="block w-full" defaultValue={data.biz.email} /></label>
+            <label>
+              Business phone
+              <input
+                name="phone"
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
+                className="block w-full"
+                defaultValue={data.biz.phone}
+                onInput={(event) => {
+                  event.currentTarget.value = event.currentTarget.value
+                    .replace(/\D/g, "")
+                    .slice(0, 10);
+                }}
+              />
+            </label>
+            <label>Website<input name="website" type="url" maxLength={500} className="block w-full" defaultValue={data.biz.website} placeholder="https://" /></label>
+            <label>Business registration / tax ID<input name="tax_id" maxLength={50} className="block w-full" defaultValue={data.biz.tax_id} /></label>
+            <label>Owner name<input name="owner_name" maxLength={100} className="block w-full" defaultValue={data.biz.owner_name} /></label>
             </div>
             <h3 className="mt-2 font-semibold">Tax and display format</h3>
-            <label>Tax name<input name="tax_name" className="block" defaultValue={data.biz.tax_name || "Tax"} /></label>
+            <label>Tax name<input name="tax_name" maxLength={50} className="block" defaultValue={data.biz.tax_name || "Tax"} /></label>
             <label>
               Default sales tax %
               <input
@@ -385,17 +448,18 @@ export default function App() {
                 type="number"
                 step="0.001"
                 min="0"
+                max="100"
                 className="block"
                 defaultValue={data.biz.tax_rate}
               />
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>Currency (ISO code)<input name="currency" className="block w-full" defaultValue={data.biz.currency || "USD"} pattern="[A-Za-z]{3}" maxLength={3} title="Use a 3-letter currency code, such as USD, EUR, or INR." /></label>
-              <label>Locale<input name="locale" className="block w-full" defaultValue={data.biz.locale || "en-US"} placeholder="en-US" /></label>
+              <label>Locale<input name="locale" maxLength={35} className="block w-full" defaultValue={data.biz.locale || "en-US"} placeholder="en-US" /></label>
             </div>
             <h3 className="mt-2 font-semibold">Invoice footer</h3>
-            <label>Payment instructions / bank details<textarea name="payment_instructions" rows={3} className="block w-full" defaultValue={data.biz.payment_instructions} /></label>
-            <label>Terms and conditions<textarea name="terms" rows={3} className="block w-full" defaultValue={data.biz.terms} /></label>
+            <label>Payment instructions / bank details<textarea name="payment_instructions" rows={3} maxLength={1000} className="block w-full" defaultValue={data.biz.payment_instructions} /></label>
+            <label>Terms and conditions<textarea name="terms" rows={3} maxLength={2000} className="block w-full" defaultValue={data.biz.terms} /></label>
             <h3 className="mt-2 font-semibold">Invoice branding</h3>
             <p className="text-sm text-(--muted)">Images stay in this app’s local business database and backup. PNG or JPEG, up to 2 MB each. Transparent PNG is recommended for signatures.</p>
             <div className="grid gap-4 sm:grid-cols-2">
