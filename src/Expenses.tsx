@@ -74,9 +74,9 @@ export function ExpenseDrawer({
       }
       const params = [title.trim(), cents, date, Number(categoryId), paymentMethod, vendor.trim(), description.trim(), associatedJob ? Number(associatedJob) : null, receiptPath, new Date().toISOString()];
       if (expense.id) {
-        await q("UPDATE expenses SET title=?,amount=?,expense_date=?,category_id=?,payment_method=?,vendor=?,description=?,job_id=?,receipt_path=?,updated_at=? WHERE id=?", [...params, expense.id]);
+        await q("UPDATE expenses SET date=?,label=?,title=?,amount=?,expense_date=?,category_id=?,payment_method=?,vendor=?,description=?,job_id=?,receipt_path=?,updated_at=? WHERE id=?", [date, title.trim(), ...params, expense.id]);
       } else {
-        await q("INSERT INTO expenses(title,amount,expense_date,category_id,payment_method,vendor,description,job_id,receipt_path,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", [title.trim(), cents, date, Number(categoryId), paymentMethod, vendor.trim(), description.trim(), associatedJob ? Number(associatedJob) : null, receiptPath, params[9], params[9]]);
+        await q("INSERT INTO expenses(date,label,title,amount,expense_date,category_id,payment_method,vendor,description,job_id,receipt_path,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", [date, title.trim(), title.trim(), cents, date, Number(categoryId), paymentMethod, vendor.trim(), description.trim(), associatedJob ? Number(associatedJob) : null, receiptPath, params[9], params[9]]);
       }
     }, expense.id ? "Expense updated." : "Expense added.");
   };
