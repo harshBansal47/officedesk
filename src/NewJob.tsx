@@ -145,7 +145,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       ]);
       const [created] = await q("INSERT INTO jobs(customer_id,customer,items,status,scheduled_at) VALUES(?,?,?,?,?) RETURNING id", [customer!.id, customerSnapshot(customer!), JSON.stringify(items), when ? "Scheduled" : "Created", when]);
       createdId = Number(created.id);
-    }, "Job created.");
+    }, "Order created.");
     setBusy(false);
     if (ok && createdId) onDone(createdId);
   };
@@ -167,13 +167,13 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           </div>}
         </>}
         {last && <button className="ghost mt-3 w-full justify-center" onClick={sameAsLast}>
-          <span className="font-semibold">Repeat last job</span><span className="ml-2 text-xs font-normal text-(--muted)">Job #{String(last.id).padStart(4, "0")} · {last.date}</span>
+          <span className="font-semibold">Repeat last order</span><span className="ml-2 text-xs font-normal text-(--muted)">Order #{String(last.id).padStart(4, "0")} · {last.date}</span>
         </button>}
       </section>
       <section className="card mb-3">
         <h3 className="mb-2 font-semibold">2. Services</h3>
         {(!lines.length || servicePickerOpen) ? <>
-          {lines.length > 0 && <p className="mb-2 text-sm text-(--muted)">Choose another service. Services already in this job are marked Added; change their quantity below instead of adding duplicate rows.</p>}
+          {lines.length > 0 && <p className="mb-2 text-sm text-(--muted)">Choose another service. Services already in this order are marked Added; change their quantity below instead of adding duplicate rows.</p>}
           {services.length > 5 && <input aria-label="Search services" className="mb-2 w-full" placeholder="Find a service…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} />}
           <div className="flex flex-wrap gap-2">
             {visibleServices.map((s) => {
@@ -201,7 +201,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
               }
               else event.currentTarget.value = (l.price / 100).toFixed(2);
             }} />
-            <span className="text-xs">{l.unit ? "per unit" : "for this job"}</span>
+            <span className="text-xs">{l.unit ? "per unit" : "for this order"}</span>
           </label>
           <details className="mt-2 rounded border border-(--line) px-2 py-1.5">
             <summary className="cursor-pointer text-sm font-medium">Checklist · {(l.tasks as Row[]).filter((task) => task.on).length} selected <span className="font-normal text-(--muted)">(optional edits)</span></summary>
@@ -234,7 +234,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       </section>
       </div>
       <aside className="card summary flex flex-col gap-3">
-        <h3 className="font-semibold">Review job</h3>
+        <h3 className="font-semibold">Review order</h3>
         {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name} × {l.qty}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price * (Number(a.qty) || 1) : 0), 0))}</span></p>)}
         {!lines.length && <p className="text-(--muted)">Choose a service to start.</p>}
         {lines.map((l, i) => l.lastPrice !== undefined && l.lastPrice !== l.price && <p key={`last-${l.key}`} className="rounded bg-amber-50 p-2 text-xs">
@@ -248,10 +248,10 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         </dl>
         <label>When (optional) <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
         <div className="border-t border-(--line) pt-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><span>{money(sub)}</span></p>{taxRate > 0 && <p className="mt-1 flex justify-between text-(--muted)"><span>{biz.tax_name || "Tax"} ({taxRate}%)</span><span>{money(total - sub)}</span></p>}</div>
-        <p className="text-xs text-(--muted)">An invoice is created with the job.</p>
+        <p className="text-xs text-(--muted)">An invoice is created with the order.</p>
         <div className="summary-actions">
         <strong className="text-xl">Total {money(total)}</strong>
-        <button className="cta big" disabled={busy || !lines.length || lines.some((l) => !(l.qty > 0)) || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create job & invoice"}</button>
+        <button className="cta big" disabled={busy || !lines.length || lines.some((l) => !(l.qty > 0)) || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create order & invoice"}</button>
         </div>
       </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}

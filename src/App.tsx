@@ -229,7 +229,7 @@ export default function App() {
       if (!path) throw new Error("No file chosen.");
       if (
         !(await ask(
-          "Replace ALL customers, services, jobs, invoices and business details with this backup? Anything added since it was made will be removed. A safety copy is saved first.",
+          "Replace ALL customers, services, orders, invoices and business details with this backup? Anything added since it was made will be removed. A safety copy is saved first.",
           { kind: "warning" },
         ))
       )
@@ -288,13 +288,13 @@ export default function App() {
                   strokeWidth="2"
                 >
                   <path d={icons[t]} />
-                </svg>{t === "Today" ? "Dashboard" : t}
+                </svg>{t === "Today" ? "Dashboard" : t === "Jobs" ? "Orders" : t}
               </button>
             ))}
           </div>
         ))}
         <p className="text-xs text-(--muted)">
-          Ctrl/⌘+N: new job
+          Ctrl/⌘+N: new order
           <br />
           Ctrl/⌘+K: find customer
         </p>

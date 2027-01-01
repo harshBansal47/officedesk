@@ -26,6 +26,7 @@ export default function SheetsSync({ data }: { data: unknown }) {
   const [url, setUrl] = useState(() => load("sheetsUrl"));
   const [on, setOn] = useState(() => load("sheetsOn") === "1");
   const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
   const [key] = useState(() => {
     const k = load("sheetsKey") || crypto.randomUUID();
     store("sheetsKey", k);
@@ -34,15 +35,17 @@ export default function SheetsSync({ data }: { data: unknown }) {
   const queue = useRef(Promise.resolve());
 
   const sync = () => {
+    if (saving) return;
+    setSaving(true);
     queue.current = queue.current.then(async () => {
       setStatus("Syncing…");
       try {
         await invoke("sheets_sync", { url: url.trim(), key });
-        setStatus(`Last synced ${new Date().toLocaleTimeString()}`);
+        setStatus(`Synced successfully at ${new Date().toLocaleTimeString()}`);
       } catch (e) {
         setStatus(`Not synced: ${e}`);
       }
-    });
+    }).finally(() => setSaving(false));
   };
 
   // Runs after the app reloads its data, waiting 5 seconds so quick edits are sent together.
@@ -56,7 +59,7 @@ export default function SheetsSync({ data }: { data: unknown }) {
     <section className="card mt-4 max-w-2xl">
       <h3 className="font-semibold">Google Sheets sync</h3>
       <p className="mb-2 text-(--muted)">
-        Sends a copy of customers, services, jobs and invoices to your own sheet. Edits made in the sheet are overwritten.
+        Sends a copy of customers, services, orders and invoices to your own sheet. Edits made in the sheet are overwritten.
       </p>
       <ol className="mb-2 list-decimal pl-5">
         <li>Create a new, empty Google Sheet, then open Extensions, Apps Script.</li>
@@ -74,8 +77,10 @@ export default function SheetsSync({ data }: { data: unknown }) {
             onChange={(e) => { setOn(e.target.checked); store("sheetsOn", e.target.checked ? "1" : "0"); setStatus(""); }} />
           Sync to Google Sheets
         </label>
-        {on && <button type="button" className="ghost" onClick={sync}>Sync now</button>}
-        <span role="status">{status}</span>
+        {on && <button type="button" className="ghost" disabled={saving} onClick={sync}>{saving ? "Syncing…" : "Sync now"}</button>}
+        <span role="status" className={status.startsWith("Not") ? "text-(--danger)" : "text-(--muted)"}>
+          {status}
+        </span>
       </div>
     </section>
   );
