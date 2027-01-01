@@ -14,6 +14,14 @@ const readSignature = (file: File) => new Promise<string>((resolve, reject) => {
   reader.onload = () => resolve(String(reader.result));
   reader.readAsDataURL(file);
 });
+const readPhoto = (file: File) => new Promise<string>((resolve, reject) => {
+  if (!["image/png", "image/jpeg"].includes(file.type)) return reject(new Error("Choose a PNG or JPEG image."));
+  if (file.size > 2 * 1024 * 1024) return reject(new Error("Profile photo must be 2 MB or smaller."));
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error("Could not read that image."));
+  reader.onload = () => resolve(String(reader.result));
+  reader.readAsDataURL(file);
+});
 
 export default function Technicians({ technicians, jobs, run }: Props) {
   const [selected, setSelected] = useState<Row | null>(null);
@@ -21,6 +29,7 @@ export default function Technicians({ technicians, jobs, run }: Props) {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [signature, setSignature] = useState("");
+  const [photo, setPhoto] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -32,10 +41,11 @@ export default function Technicians({ technicians, jobs, run }: Props) {
       setPhone(latest.phone || "");
       setEmail(latest.email || "");
       setSignature(latest.signature_data || "");
+      setPhoto(latest.photo_data || "");
     }
   }, [technicians]);
 
-  const clear = () => { setSelected(null); setName(""); setPhone(""); setEmail(""); setSignature(""); setError(""); };
+  const clear = () => { setSelected(null); setName(""); setPhone(""); setEmail(""); setSignature(""); setPhoto(""); setError(""); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
@@ -43,10 +53,10 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     if (!cleanName) { setError("Enter the staff member’s name."); return; }
     const duplicate = technicians.find((technician) => technician.id !== selected?.id && technician.name.trim().toLowerCase() === cleanName.toLowerCase());
     if (duplicate) { setError("A staff member with this name already exists."); return; }
-    const ok = await run(() => selected
-      ? q("UPDATE technicians SET name=?,phone=?,email=?,signature_data=? WHERE id=?", [cleanName, phone.trim(), email.trim(), signature, selected.id])
-      : q("INSERT INTO technicians(name,phone,email,signature_data) VALUES(?,?,?,?)", [cleanName, phone.trim(), email.trim(), signature]),
-    selected ? "Staff member updated." : "Staff member added.");
+    const ok = await run(() => selected?.id
+      ? q("UPDATE technicians SET name=?,phone=?,email=?,signature_data=?,photo_data=? WHERE id=?", [cleanName, phone.trim(), email.trim(), signature, photo, selected.id])
+      : q("INSERT INTO technicians(name,phone,email,signature_data,photo_data) VALUES(?,?,?,?,?)", [cleanName, phone.trim(), email.trim(), signature, photo]),
+    selected?.id ? "Staff member updated." : "Staff member added.");
     if (ok) clear();
   };
   const remove = async (technician: Row) => {
@@ -69,8 +79,19 @@ export default function Technicians({ technicians, jobs, run }: Props) {
       <h3 className="mb-3 font-semibold">{selected.id ? "Edit staff member" : "New staff member"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Name *<input autoFocus className="mt-1 block w-full" value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label className="text-sm">Phone <input className="mt-1 block w-full" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+        <label className="text-sm">Phone <input type="tel" maxLength={10} className="mt-1 block w-full" value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))} /></label>
         <label className="text-sm sm:col-span-2">Email <input type="email" className="mt-1 block w-full" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      </div>
+      <div className="mt-4 border-t border-(--line) pt-3">
+        <label className="text-sm font-medium">Profile photo <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
+          const file = event.currentTarget.files?.[0];
+          if (!file) return;
+          try { setPhoto(await readPhoto(file)); setError(""); }
+          catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+          event.currentTarget.value = "";
+        }} /></label>
+        <p className="mt-1 text-xs text-(--muted)">PNG or JPEG, up to 2 MB.</p>
+        {photo && <div className="mt-3 flex items-center gap-3"><img src={photo} alt={`${name || "Staff"} profile photo`} className="h-16 w-16 rounded-full object-cover" /><button type="button" className="ghost" onClick={() => setPhoto("")}>Remove photo</button></div>}
       </div>
       <div className="mt-4 border-t border-(--line) pt-3">
         <label className="text-sm font-medium">Staff signature <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
@@ -87,13 +108,14 @@ export default function Technicians({ technicians, jobs, run }: Props) {
       <div className="mt-4 flex justify-end gap-2"><button type="button" className="ghost" onClick={clear}>Cancel</button><button type="submit">Save staff member</button></div>
     </form>}
     {technicians.length ? <div className="overflow-x-auto rounded-(--radius)"><table className="w-full">
-      <thead><tr><th>Name</th><th>Contact</th><th>Signature</th><th>Assigned jobs</th><th /></tr></thead>
+      <thead><tr><th>Photo</th><th>Name</th><th>Contact</th><th>Signature</th><th>Assigned jobs</th><th /></tr></thead>
       <tbody>{technicians.map((technician) => <tr key={technician.id}>
+        <td>{technician.photo_data ? <img src={technician.photo_data} alt={`${technician.name} profile`} className="h-10 w-10 rounded-full object-cover" /> : <span className="text-(--muted)">No photo</span>}</td>
         <td className="font-semibold">{technician.name}</td>
         <td>{[technician.phone, technician.email].filter(Boolean).join(" · ") || <span className="text-(--muted)">—</span>}</td>
         <td>{technician.signature_data ? <img src={technician.signature_data} alt={`${technician.name} saved signature`} className="max-h-10 max-w-28 object-contain" /> : <span className="text-(--muted)">Not added</span>}</td>
         <td>{jobs.filter((job) => Number(job.technician_id) === Number(technician.id)).length}</td>
-        <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setError(""); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
+        <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setPhoto(technician.photo_data || ""); setError(""); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
       </tr>)}</tbody>
     </table></div> : !selected && <Empty>No staff yet. Add your team once, then assign them to jobs from the work order.</Empty>}
   </>;

@@ -7,7 +7,7 @@ use tauri::{Manager, State};
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
 // Newest database version. Raise it together with each new upgrade step.
-const LATEST: i64 = 10;
+const LATEST: i64 = 11;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -135,6 +135,12 @@ UPDATE jobs SET technician_id=(SELECT id FROM technicians WHERE lower(trim(name)
 PRAGMA user_version = 10;
 COMMIT;";
 
+const V11: &str = "
+BEGIN;
+ALTER TABLE technicians ADD COLUMN photo_data TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 11;
+COMMIT;";
+
 // Notes which rows change, so the screen reloads only those.
 const TRACK: &str = "
 CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
@@ -165,6 +171,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 7 { c.execute_batch(V8).map_err(s)?; }
     if version(c)? == 8 { c.execute_batch(V9).map_err(s)?; }
     if version(c)? == 9 { c.execute_batch(V10).map_err(s)?; }
+    if version(c)? == 10 { c.execute_batch(V11).map_err(s)?; }
     Ok(())
 }
 
@@ -240,6 +247,9 @@ fn validate(path: &str) -> R<()> {
         for sql in ["SELECT voided_at,customer_id FROM invoices", "SELECT customer_id FROM jobs", "SELECT invoice_id,amount,date FROM payments"] {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
         }
+    }
+    if v >= 11 {
+        c.prepare("SELECT photo_data FROM technicians").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
     if v >= 5 {
         for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
