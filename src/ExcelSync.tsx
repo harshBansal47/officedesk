@@ -68,6 +68,11 @@ export default function ExcelSync({ data }: { data: unknown }) {
       {!path && <p className="mb-2 text-xs text-(--muted)">No file selected: OfficeDesk creates and updates a default Excel file automatically.</p>}
       {path && <p className="mb-2 break-all text-xs">{path}</p>}
       <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="ghost" onClick={async () => {
+          setStatus("Opening OfficeDesk folder…");
+          try { await invoke("open_officedesk_folder"); setStatus("OfficeDesk folder opened."); }
+          catch (error) { setStatus(`Could not open folder: ${error}`); }
+        }}>Open workbook folder</button>
         <button type="button" onClick={choose}>{path ? "Change file" : "Choose another file"}</button>
         {path && <label className="flex items-center gap-2"><input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked)} />Keep file updated</label>}
         {on && <button type="button" className="ghost" disabled={saving} onClick={sync}>{saving ? "Saving…" : "Save now"}</button>}

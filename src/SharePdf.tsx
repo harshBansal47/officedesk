@@ -9,14 +9,14 @@ async function build(kind: "invoice" | "job", id: number) {
   const { jsPDF } = await import("jspdf");
   const [biz] = await q("SELECT * FROM business");
   const [doc] = await q(kind === "invoice" ? "SELECT * FROM invoices WHERE id=?" : "SELECT * FROM jobs WHERE id=?", [id]);
-  const pdf = new jsPDF({ unit: "pt", format: "letter" });
+  const pdf = new jsPDF({ unit: "pt", format: [226.772,841.89], orientation: "portrait" });
   let y = 56;
   const line = (text: string, size = 11, bold = false, right = "") => {
     pdf.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
-    for (const part of pdf.splitTextToSize(text || " ", right ? 380 : 500) as string[]) {
-      if (y > 730) { pdf.addPage(); y = 56; }
-      pdf.text(part, 56, y);
-      if (right) { pdf.text(right, 556, y, { align: "right" }); right = ""; }
+    for (const part of pdf.splitTextToSize(text || " ", right ? 135 : 170) as string[]) {
+      if (y > 820) { pdf.addPage([226.772,841.89], "portrait"); y = 28; }
+      pdf.text(part, 28, y);
+      if (right) { pdf.text(right, 198, y, { align: "right" }); right = ""; }
       y += size * 1.5;
     }
   };
