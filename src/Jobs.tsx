@@ -4,7 +4,7 @@ import NewJob from "./NewJob";
 import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker,  Empty, Filters, PageHead, useDirty } from "./ui";
+import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
@@ -136,6 +136,11 @@ export default function Jobs({ onGenerated, only,
     const completed = next === "Completed" ? (job!.completed_at || new Date().toISOString()) : next === "In Progress" ? "" : job!.completed_at;
     return run(() => q("UPDATE jobs SET status=?,actual_started_at=?,completed_at=? WHERE id=?", [next, started, completed, job!.id]), "Job status updated.");
   };
+  const setListedJobStatus = (listedJob: Row, next: "In Progress" | "Completed" | "Cancelled") =>
+    run(() => q(
+      "UPDATE jobs SET status=?,actual_started_at=CASE WHEN ?='In Progress' THEN COALESCE(NULLIF(actual_started_at,''),?) ELSE actual_started_at END,completed_at=CASE WHEN ?='Completed' THEN COALESCE(NULLIF(completed_at,''),?) ELSE completed_at END WHERE id=?",
+      [next, next, new Date().toISOString(), next, new Date().toISOString(), listedJob.id],
+    ), `Job ${listedJob.id} moved to ${next}.`);
   const uploadJobPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     setPhotoBusy(true);
@@ -189,7 +194,7 @@ export default function Jobs({ onGenerated, only,
           <button className="ghost" onClick={() => { setCreatedJobId(null); setOpenId(null); }}>Close</button>
         </section>}
         <div className="no-print mb-4 flex gap-2">
-          <button onClick={() => setOpenId(null)}>Back</button>
+          <BackButton onClick={() => setOpenId(null)} />
           <SharePdf kind="job" id={job.id} run={run} />
           <button onClick={() => run(() => invoke("print_page"))}>
             Print job sheet
@@ -279,7 +284,18 @@ export default function Jobs({ onGenerated, only,
             <thead><tr><th>Job</th><th>Created</th><th>Customer</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th /></tr></thead>
             <tbody>
               {pageOf(shown, page).map((j) => (
-                <tr key={j.id}>
+                <tr
+                  key={j.id}
+                  className="cursor-pointer"
+                  onClick={() => setOpenId(j.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setOpenId(j.id);
+                    }
+                  }}
+                  tabIndex={0}
+                >
                   <td>Job {j.id}</td>
                   <td>{j.date}</td>
                   <td>{customerName(j.customer)}</td>
@@ -287,7 +303,42 @@ export default function Jobs({ onGenerated, only,
                   <td>{j.scheduled_at ? j.scheduled_at.replace("T", " ") : "—"}</td>
                   <td>{progress(JSON.parse(j.items))}</td>
                   <td>
-                    <button onClick={() => setOpenId(j.id)}>Open</button>
+                    <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}>
+                      {j.status !== "In Progress" && j.status !== "Completed" && j.status !== "Cancelled" && (
+                        <button
+                          type="button"
+                          className="ghost px-2"
+                          title="Start job"
+                          aria-label={`Start job ${j.id}`}
+                          onClick={() => void setListedJobStatus(j, "In Progress")}
+                        >
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 5l11 7-11 7z" /></svg>
+                        </button>
+                      )}
+                      {j.status === "In Progress" && (
+                        <button
+                          type="button"
+                          className="ghost px-2"
+                          title="Complete job"
+                          aria-label={`Complete job ${j.id}`}
+                          onClick={() => void setListedJobStatus(j, "Completed")}
+                        >
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6L9 17l-5-5" /></svg>
+                        </button>
+                      )}
+                      {j.status !== "Cancelled" && j.status !== "Completed" && (
+                        <button
+                          type="button"
+                          className="ghost px-2 text-(--danger)"
+                          title="Cancel job"
+                          aria-label={`Cancel job ${j.id}`}
+                          onClick={() => void setListedJobStatus(j, "Cancelled")}
+                        >
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                        </button>
+                      )}
+                      <button onClick={() => setOpenId(j.id)}>Open</button>
+                    </div>
                   </td>
                 </tr>
               ))}
