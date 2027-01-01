@@ -81,10 +81,22 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
   return <>
     <PageHead crumb="Directory / Services" title="Services"><button onClick={() => setEditing({})}>New service</button></PageHead>
     {services.length > 0 && <input aria-label="Search services" className="mb-3 w-full max-w-md" placeholder="Find a service…" value={search} onChange={(event) => setSearch(event.target.value)} />}
-    {ordered.length ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{ordered.map((s) => <article key={s.id} className="tile flex flex-col items-stretch text-left">
-      <div className="flex items-start gap-2"><button className="min-h-0 flex-1 bg-transparent p-0 text-left text-(--ink)" onClick={() => setEditing(s)}><strong>{s.name}</strong></button><button type="button" className="ghost min-h-8 px-2" aria-label={favorites.includes(String(s.id)) ? `Remove ${s.name} from favorites` : `Add ${s.name} to favorites`} aria-pressed={favorites.includes(String(s.id))} onClick={() => toggleFavorite(s.id)}>{favorites.includes(String(s.id)) ? "★" : "☆"}</button></div>
+    {ordered.length ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{ordered.map((s) => <article
+      key={s.id}
+      className="tile flex cursor-pointer flex-col items-stretch text-left"
+      tabIndex={0}
+      onClick={() => setEditing(s)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          setEditing(s);
+        }
+      }}
+    >
+      <div className="flex items-start gap-2"><button className="min-h-0 flex-1 bg-transparent p-0 text-left text-(--ink)" onClick={() => setEditing(s)}><strong>{s.name}</strong></button><button type="button" className="ghost min-h-8 px-2" aria-label={favorites.includes(String(s.id)) ? `Remove ${s.name} from favorites` : `Add ${s.name} to favorites`} aria-pressed={favorites.includes(String(s.id))} onClick={(event) => { event.stopPropagation(); toggleFavorite(s.id); }}>{favorites.includes(String(s.id)) ? "★" : "☆"}</button></div>
       <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} tasks · tap to edit</span></button>
-      <button type="button" className="ghost mt-2 self-start" onClick={async () => {
+      <button type="button" className="ghost mt-2 self-start" onClick={async (event) => {
+        event.stopPropagation();
         if (!(await ask(`Delete ${s.name}?`, { kind: "warning" }))) return;
         await run(async () => {
           await q("DELETE FROM service_addons WHERE service_id=?", [s.id]);
