@@ -102,8 +102,8 @@ td {
 }
 @media print {
   @page {
-    size: A4 portrait;
-    margin: 12mm;
+    size: 80mm 297mm;
+    margin: 3mm 4mm;
     @bottom-right {
       color: #64748b;
       font-size: 8pt;
@@ -135,6 +135,54 @@ td {
     max-width: none !important;
     width: 100% !important;
     color: #111;
+    font-size: 8pt;
+    line-height: 1.25;
+  }
+  .invoice-paper header,
+  .work-order header {
+    margin-bottom: 3mm !important;
+    padding-bottom: 2mm !important;
+  }
+  .invoice-paper header h2,
+  .work-order header h2 {
+    font-size: 12pt !important;
+  }
+  .invoice-paper header img,
+  .work-order header img {
+    max-height: 10mm !important;
+    max-width: 18mm !important;
+  }
+  .invoice-paper section,
+  .work-order section {
+    margin-bottom: 3mm !important;
+  }
+  .invoice-paper table,
+  .work-order table {
+    font-size: 7pt;
+  }
+  .invoice-paper td,
+  .invoice-paper th,
+  .work-order td,
+  .work-order th {
+    padding: 1.5mm 1mm !important;
+  }
+  .invoice-paper footer,
+  .work-order footer {
+    margin-top: 3mm !important;
+    padding-top: 2mm !important;
+  }
+  .work-order-print .work-order-print-hidden,
+  .work-order-print details,
+  .work-order-print .job-signature-print,
+  .work-order-print .job-staff-notes-print {
+    display: none !important;
+  }
+  .work-order-print {
+    page-break-before: avoid;
+    page-break-after: avoid;
+  }
+  .work-order-print > section {
+    break-inside: auto !important;
   }
   .invoice-paper .overflow-x-auto {
     overflow: visible !important;
@@ -205,6 +253,79 @@ tbody tr:hover { background: var(--brand-soft); }
 }
 
 .summary-actions { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+/* Compact Amazon-style document previews */
+.invoice-paper.card,
+.work-order.card {
+  max-width: 360px !important;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.invoice-paper.card header,
+.work-order.card header,
+.invoice-paper.card footer,
+.work-order.card footer {
+  gap: 8px;
+}
+.invoice-paper.card header h2,
+.work-order.card header h2 {
+  font-size: 16px !important;
+}
+.invoice-paper.card section,
+.work-order.card section {
+  margin-bottom: 12px;
+}
+.invoice-paper.card table,
+.work-order.card table {
+  table-layout: fixed;
+  width: 100%;
+  font-size: 11px;
+}
+.invoice-paper.card td,
+.invoice-paper.card th,
+.work-order.card td,
+.work-order.card th {
+  padding: 6px 4px;
+}
+.work-order.card {
+  overflow: hidden;
+}
+.work-order.card > header,
+.work-order.card > div {
+  max-width: 100%;
+}
+.work-order.card > header {
+  border-radius: 0;
+}
+.work-order.card > header > div {
+  min-width: 0;
+}
+.work-order.card .work-order-meta,
+.work-order.card .work-order-footer {
+  grid-template-columns: 1fr !important;
+}
+.work-order.card dl {
+  grid-template-columns: 72px minmax(0, 1fr) !important;
+  font-size: 11px;
+}
+.work-order.card dl dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.work-order.card .work-description-item {
+  min-width: 0;
+}
+.work-order.card .work-description-item h4 {
+  overflow-wrap: anywhere;
+}
+.work-order.card h3 {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #cbd5e1;
+  font-size: 10px;
+}
+.work-order.card .work-description-item {
+  gap: 4px;
+  padding: 7px 0;
+}
 /* Small windows: keep the total and Create button on screen. */
 @media (max-width: 900px), (max-height: 600px) {
   .split { display: block; }
