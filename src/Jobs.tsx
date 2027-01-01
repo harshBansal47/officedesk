@@ -5,6 +5,7 @@ import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, invoiceNumber, orderNumber, orderStatusUpdate, PageHead, useDirty } from "./ui";
+import { ExpenseDrawer } from "./Expenses";
 import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
@@ -15,6 +16,8 @@ type Props = {
   services: Row[];
   technicians: Row[];
   jobs: Row[];
+  expenses: Row[];
+  expenseCategories: Row[];
   taxRate: number;
   biz: Row;
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
@@ -53,6 +56,8 @@ export default function Jobs({ onGenerated, only,
   services,
   technicians,
   jobs,
+  expenses,
+  expenseCategories,
   taxRate,
   biz,
   run,
@@ -71,6 +76,7 @@ export default function Jobs({ onGenerated, only,
   const [dateTo, setDateTo] = useState("");
   const [calendarMode, setCalendarMode] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [editingExpense, setEditingExpense] = useState<Row | null>(null);
   const [creating, setCreating] = useState(false);
   const [createdJobId, setCreatedJobId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -203,6 +209,10 @@ export default function Jobs({ onGenerated, only,
   };
   const tasksInJob = items.flatMap((item) => item.tasks as Row[]);
   const completedTasks = tasksInJob.filter((task) => taskState(task) === "Completed").length;
+  const jobExpenses = (expenses || []).filter((expense) => Number(expense.job_id) === Number(job?.id));
+  const directExpenseTotal = jobExpenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  const invoiceRevenue = job?.invoice_id ? Number(job.invoice_total || 0) : 0;
+  const estimatedContribution = invoiceRevenue - directExpenseTotal;
   const reportFields = [
     ["work_performed", "Work notes"],
     ["observations", "Observations and findings"],
@@ -313,6 +323,29 @@ export default function Jobs({ onGenerated, only,
                 {jobCustomer.email && <p>{jobCustomer.email}</p>}
                 {jobCustomer.details && <p>{jobCustomer.details}</p>}
               </div>
+            </section>
+
+            {/* Job expenses */}
+            <section className="mb-6">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-slate-300 pb-2">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Expenses</p>
+                  <h3 className="mt-0.5 text-base font-bold">Order expenses</h3>
+                </div>
+                <button type="button" className="ghost" onClick={() => setEditingExpense({})}>Add expense</button>
+              </div>
+              {jobExpenses.length ? <div className="divide-y divide-slate-100">
+                {jobExpenses.map((expense) => <button type="button" key={expense.id} className="flex w-full items-center gap-3 py-2 text-left" onClick={() => setEditingExpense(expense)}>
+                  <span className="flex-1"><strong className="text-sm">{expense.title}</strong><small className="block text-xs text-(--muted)">{expense.category_name || "Uncategorized"} · {expense.expense_date}{expense.vendor ? ` · ${expense.vendor}` : ""}</small></span>
+                  <strong className="text-sm">{formatMoney(expense.amount, biz.currency || "USD", biz.locale || "en-US")}</strong>
+                </button>)}
+              </div> : <p className="text-sm text-(--muted)">No expenses recorded for this order.</p>}
+              <div className="mt-3 grid gap-2 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-3">
+                <p>Invoice value: <strong>{formatMoney(invoiceRevenue, biz.currency || "USD", biz.locale || "en-US")}</strong></p>
+                <p>Direct expenses: <strong>{formatMoney(directExpenseTotal, biz.currency || "USD", biz.locale || "en-US")}</strong></p>
+                <p>Estimated contribution: <strong>{formatMoney(estimatedContribution, biz.currency || "USD", biz.locale || "en-US")}</strong></p>
+              </div>
+              <p className="mt-2 text-[10px] text-(--muted)">Invoice value minus direct order expenses. Payments and outstanding amounts are shown separately on the invoice.</p>
             </section>
 
             <section className="rounded-xl border border-slate-200 p-4">
@@ -744,6 +777,7 @@ export default function Jobs({ onGenerated, only,
             </p>
           </footer>
         </article>
+        {editingExpense && <ExpenseDrawer expense={editingExpense} categories={expenseCategories} jobs={jobs} jobId={job.id} biz={biz} run={run} onClose={() => setEditingExpense(null)} />}
       </>
     );
 
@@ -766,7 +800,7 @@ export default function Jobs({ onGenerated, only,
   if (bulk)
     return (
       <BulkPrint title="Orders" count={Math.min(shown.length, 200)} run={run} onBack={() => setBulk(false)}>
-        {shown.slice(0, 200).map((d) => <div key={d.id} className="sheet"><Jobs onGenerated={onGenerated} only={d.id} customers={customers} services={services} technicians={technicians} jobs={jobs} taxRate={taxRate} biz={biz} onBilled={onBilled} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
+        {shown.slice(0, 200).map((d) => <div key={d.id} className="sheet"><Jobs onGenerated={onGenerated} only={d.id} customers={customers} services={services} technicians={technicians} jobs={jobs} expenses={expenses} expenseCategories={expenseCategories} taxRate={taxRate} biz={biz} onBilled={onBilled} preset={{ n: 0, tab: "", cust: "" }} run={run} /></div>)}
       </BulkPrint>
     );
 

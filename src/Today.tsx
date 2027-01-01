@@ -5,10 +5,10 @@ import { Badge, customerName, orderNumber, orderStatusUpdate } from "./ui";
 import { FollowUps } from "./CRM";
 
 type Row = Record<string, any>;
-type Props = { data: { customers: Row[]; services: Row[]; invoices: Row[]; jobs: Row[]; technicians: Row[]; biz: Row }; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; go: (tab: "Invoices" | "Jobs" | "Customers" | "Services" | "Settings", extra?: { view?: number; open?: number }) => void };
+type Props = { data: { customers: Row[]; services: Row[]; invoices: Row[]; payments: Row[]; expenses: Row[]; jobs: Row[]; technicians: Row[]; biz: Row }; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; go: (tab: "Invoices" | "Jobs" | "Customers" | "Services" | "Settings" | "Expenses", extra?: { view?: number; open?: number }) => void };
 
 export default function Today({ data, run, go }: Props) {
-  const { biz, jobs, invoices, customers, technicians } = data;
+  const { biz, jobs, invoices, payments, expenses, customers, technicians } = data;
   const [stage, setStage] = useState("New");
   const [picking, setPicking] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -44,6 +44,10 @@ export default function Today({ data, run, go }: Props) {
   const capacity = staffFilter
     ? visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length
     : visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length;
+  const monthPrefix = todayKey.slice(0, 7);
+  const paymentsThisMonth = (payments || []).filter((payment) => String(payment.date || "").startsWith(monthPrefix)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  const expensesThisMonth = (expenses || []).filter((expense) => String(expense.expense_date || "").startsWith(monthPrefix)).reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  const outstanding = (invoices || []).filter((invoice) => !invoice.voided_at).reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total || 0) - Number(invoice.paid || 0)), 0);
 
   return <div className="mx-auto max-w-5xl">
     <section className="hero">
@@ -54,6 +58,12 @@ export default function Today({ data, run, go }: Props) {
       {([["Customers", "Customers", customers.length], ["Services", "Services", data.services.length], ["Invoices", "Invoices", invoices.length]] as const).map(([label, tab, value]) =>
         <button key={label} className="tile" onClick={() => go(tab)}><strong>{value}</strong><span>{label}</span></button>)}
     </div>
+    <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <button className="tile" onClick={() => go("Invoices")}><strong>{money(paymentsThisMonth)}</strong><span>Payments received this month</span></button>
+      <button className="tile" onClick={() => go("Expenses")}><strong>{money(expensesThisMonth)}</strong><span>Expenses this month</span></button>
+      <button className="tile" onClick={() => go("Expenses")}><strong>{money(paymentsThisMonth - expensesThisMonth)}</strong><span>Estimated cash movement</span></button>
+      <button className="tile" onClick={() => go("Invoices")}><strong>{money(outstanding)}</strong><span>Outstanding invoices</span></button>
+    </section>
     <section className="mb-4 grid gap-3 sm:grid-cols-3">
       <button className="tile" onClick={() => go("Jobs")}><strong>{completedToday}</strong><span>Orders completed today</span></button>
     </section>

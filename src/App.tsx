@@ -11,6 +11,7 @@ import Invoices from "./Invoices";
 import Customers from "./Customers";
 import Services from "./Services";
 import Technicians from "./Technicians";
+import Expenses from "./Expenses";
 import { dirtyKeys, PageHead, useDirty } from "./ui";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -33,7 +34,7 @@ const cents = (v: unknown) => {
     throw new Error("Enter an amount of 0 or more.");
   return Math.round(n * 100);
 };
-const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Staff", "Settings"] as const;
+const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Staff", "Expenses", "Settings"] as const;
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Today");
@@ -42,6 +43,9 @@ export default function App() {
     services: [] as Row[],
     technicians: [] as Row[],
     invoices: [] as Row[],
+    payments: [] as Row[],
+    expenses: [] as Row[],
+    expenseCategories: [] as Row[],
     biz: {} as Row,
     jobs: [] as Row[],
   });
@@ -93,16 +97,19 @@ export default function App() {
         setLoadError("");
         if (force) {
           await q("DELETE FROM temp.changed");
-          const [customers, invoices, jobs, services, technicians, biz] = await Promise.all([
+          const [customers, invoices, payments, jobs, services, technicians, expenses, expenseCategories, biz] = await Promise.all([
             q("SELECT * FROM customers ORDER BY name"),
             q("SELECT * FROM invoices ORDER BY id DESC"),
+            q("SELECT * FROM payments ORDER BY date DESC,id DESC"),
             q("SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id ORDER BY j.id DESC"),
             q("SELECT * FROM services ORDER BY name"),
             q("SELECT * FROM technicians ORDER BY name"),
+            q("SELECT e.*, c.name AS category_name FROM expenses e LEFT JOIN expense_categories c ON c.id=e.category_id ORDER BY e.expense_date DESC,e.id DESC"),
+            q("SELECT * FROM expense_categories ORDER BY is_active DESC,name"),
             q("SELECT * FROM business"),
           ]);
-          cache.current = { customers, invoices, jobs };
-          setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
+          cache.current = { customers, invoices, payments, jobs, expenses, expenseCategories };
+          setData({ customers, services, technicians, invoices, payments, expenses, expenseCategories, biz: biz[0], jobs });
           return;
         }
         const changed = await q("DELETE FROM temp.changed RETURNING tbl,id");
@@ -117,10 +124,13 @@ export default function App() {
         const newest = (x: Row, y: Row) => y.id - x.id;
         const customers = await merge("customers", "SELECT * FROM customers", (x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
         const invoices = await merge("invoices", "SELECT * FROM invoices", newest);
+        const payments = await merge("payments", "SELECT * FROM payments", newest);
         const jobs = await merge("jobs", "SELECT j.*, t.signature_data AS technician_profile_signature, i.id AS invoice_id, i.total AS invoice_total, i.paid AS invoice_paid, i.voided_at AS invoice_voided_at FROM jobs j LEFT JOIN technicians t ON t.id=j.technician_id LEFT JOIN invoices i ON i.job_id=j.id", newest);
         const [services, technicians, biz] = await Promise.all([q("SELECT * FROM services ORDER BY name"), q("SELECT * FROM technicians ORDER BY name"), q("SELECT * FROM business")]);
-        cache.current = { customers, invoices, jobs };
-        setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
+        const expenses = await merge("expenses", "SELECT e.*, c.name AS category_name FROM expenses e LEFT JOIN expense_categories c ON c.id=e.category_id", newest);
+        const expenseCategories = await merge("expense_categories", "SELECT * FROM expense_categories", (x, y) => String(x.name).localeCompare(String(y.name)));
+        cache.current = { customers, invoices, payments, jobs, expenses, expenseCategories };
+        setData({ customers, services, technicians, invoices, payments, expenses, expenseCategories, biz: biz[0], jobs });
       } catch (e) {
         cache.current = null; // read everything again next time
         setLoadError(e instanceof Error ? e.message : String(e));
@@ -248,7 +258,7 @@ export default function App() {
   );
 
   const groups = [
-    ["Work", ["Today", "Jobs", "Invoices"]],
+    ["Work", ["Today", "Jobs", "Invoices", "Expenses"]],
     ["Directory", ["Customers", "Services", "Staff"]],
     ["System", ["Settings"]],
   ] as const;
@@ -259,6 +269,7 @@ export default function App() {
     Customers: "M12 4a4 4 0 110 8 4 4 0 010-8zM4 21c0-8 16-8 16 0",
     Services: "M4 6h16M4 12h16M4 18h10",
     Staff: "M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8M20 8v6M17 11h6",
+    Expenses: "M4 7h16v13H4zM8 11h8M8 15h5",
     Settings: "M4 8h10M18 8h2M4 16h2M10 16h10M16 6v4M8 14v4",
   };
 
@@ -324,7 +335,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {tab === "Today" &&         <Today data={data} run={run} go={go} />}
+        {tab === "Today" &&                 <Today data={data} run={run} go={go} />}
         <div hidden={tab !== "Invoices"}>
           <Invoices
             customers={data.customers}
@@ -345,6 +356,8 @@ export default function App() {
             services={data.services}
             technicians={data.technicians}
             jobs={data.jobs}
+            expenses={data.expenses}
+            expenseCategories={data.expenseCategories}
             taxRate={data.biz.tax_rate}
             biz={data.biz}
             run={run}
@@ -366,6 +379,9 @@ export default function App() {
 
         <div hidden={tab !== "Staff"}>
           <Technicians technicians={data.technicians} jobs={data.jobs} run={run} />
+        </div>
+        <div hidden={tab !== "Expenses"}>
+          <Expenses expenses={data.expenses} categories={data.expenseCategories} jobs={data.jobs} invoices={data.invoices} payments={data.payments} biz={data.biz} run={run} />
         </div>
 
         <div hidden={tab !== "Settings"}>

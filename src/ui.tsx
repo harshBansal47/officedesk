@@ -238,8 +238,11 @@ export function Drawer({
         onSubmit={async (e) => {
           e.preventDefault();
           setSaving(true);
-          await onSave();
-          setSaving(false);
+          try {
+            await onSave();
+          } finally {
+            setSaving(false);
+          }
         }}
         className="flex flex-col gap-3"
       >

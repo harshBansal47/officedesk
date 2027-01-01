@@ -7,7 +7,7 @@ use tauri::{Manager, State};
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
 // Newest database version. Raise it together with each new upgrade step.
-const LATEST: i64 = 14;
+const LATEST: i64 = 16;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -205,6 +205,65 @@ END;
 PRAGMA user_version = 14;
 COMMIT;";
 
+const V15: &str = "
+BEGIN;
+CREATE TABLE IF NOT EXISTS expense_categories(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL,
+ description TEXT NOT NULL DEFAULT '',
+ is_default INTEGER NOT NULL DEFAULT 0,
+ is_active INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+ updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+INSERT OR IGNORE INTO expense_categories(id,name,description,is_default,is_active) VALUES
+ (1,'Rent','',1,1),
+ (2,'Salaries and Wages','',1,1),
+ (3,'Utilities','',1,1),
+ (4,'Fuel and Transportation','',1,1),
+ (5,'Tools and Equipment','',1,1),
+ (6,'Materials and Supplies','',1,1),
+ (7,'Marketing','',1,1),
+ (8,'Maintenance and Repairs','',1,1),
+ (9,'Insurance','',1,1),
+ (10,'Office Supplies','',1,1),
+ (11,'Other','',1,1);
+ALTER TABLE expenses ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN expense_date TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN category_id INTEGER;
+ALTER TABLE expenses ADD COLUMN payment_method TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN vendor TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN job_id INTEGER;
+ALTER TABLE expenses ADD COLUMN receipt_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE expenses ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+UPDATE expenses SET title=CASE WHEN trim(COALESCE(label,''))<>'' THEN trim(label) ELSE 'Expense' END;
+UPDATE expenses SET expense_date=CASE WHEN trim(COALESCE(expense_date,''))<>'' THEN expense_date ELSE CASE WHEN trim(COALESCE(date,''))<>'' THEN date ELSE date('now','localtime') END END;
+UPDATE expenses SET category_id=11 WHERE category_id IS NULL;
+UPDATE expenses SET created_at=COALESCE(NULLIF(created_at,''),datetime('now','localtime'));
+UPDATE expenses SET updated_at=COALESCE(NULLIF(updated_at,''),datetime('now','localtime'));
+CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date);
+CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id);
+CREATE INDEX IF NOT EXISTS idx_expenses_job ON expenses(job_id);
+PRAGMA user_version = 15;
+COMMIT;";
+
+const V16: &str = "
+BEGIN;
+DROP TRIGGER IF EXISTS expense_category_insert_check;
+DROP TRIGGER IF EXISTS expense_category_update_check;
+DROP TRIGGER IF EXISTS expense_job_insert_check;
+DROP TRIGGER IF EXISTS expense_job_update_check;
+DROP TRIGGER IF EXISTS expense_category_delete_guard;
+CREATE TRIGGER expense_category_insert_check BEFORE INSERT ON expenses WHEN NEW.category_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM expense_categories WHERE id=NEW.category_id) BEGIN SELECT RAISE(ABORT,'Invalid expense category'); END;
+CREATE TRIGGER expense_category_update_check BEFORE UPDATE OF category_id ON expenses WHEN NEW.category_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM expense_categories WHERE id=NEW.category_id) BEGIN SELECT RAISE(ABORT,'Invalid expense category'); END;
+CREATE TRIGGER expense_job_insert_check BEFORE INSERT ON expenses WHEN NEW.job_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM jobs WHERE id=NEW.job_id) BEGIN SELECT RAISE(ABORT,'Invalid order reference'); END;
+CREATE TRIGGER expense_job_update_check BEFORE UPDATE OF job_id ON expenses WHEN NEW.job_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM jobs WHERE id=NEW.job_id) BEGIN SELECT RAISE(ABORT,'Invalid order reference'); END;
+CREATE TRIGGER expense_category_delete_guard BEFORE DELETE ON expense_categories WHEN EXISTS(SELECT 1 FROM expenses WHERE category_id=OLD.id) BEGIN SELECT RAISE(ABORT,'Category is used by expenses'); END;
+PRAGMA user_version = 16;
+COMMIT;";
+
 // Notes which rows change, so the screen reloads only those.
 const TRACK: &str = "
 CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
@@ -219,6 +278,15 @@ CREATE TEMP TRIGGER track_invoices_UPDATE AFTER UPDATE ON main.invoices BEGIN IN
 CREATE TEMP TRIGGER track_invoices_DELETE AFTER DELETE ON main.invoices BEGIN INSERT INTO changed VALUES('invoices',OLD.id); INSERT INTO changed VALUES('jobs',OLD.job_id); END;
 CREATE TEMP TRIGGER track_staff_UPDATE AFTER UPDATE ON main.technicians BEGIN INSERT INTO changed SELECT 'jobs',id FROM jobs WHERE technician_id=OLD.id; END;
 CREATE TEMP TRIGGER track_staff_DELETE AFTER DELETE ON main.technicians BEGIN INSERT INTO changed SELECT 'jobs',id FROM jobs WHERE technician_id=OLD.id; END;
+CREATE TEMP TRIGGER track_expenses_INSERT AFTER INSERT ON main.expenses BEGIN INSERT INTO changed VALUES('expenses',NEW.id); END;
+CREATE TEMP TRIGGER track_expenses_UPDATE AFTER UPDATE ON main.expenses BEGIN INSERT INTO changed VALUES('expenses',NEW.id); END;
+CREATE TEMP TRIGGER track_expenses_DELETE AFTER DELETE ON main.expenses BEGIN INSERT INTO changed VALUES('expenses',OLD.id); END;
+CREATE TEMP TRIGGER track_expense_categories_INSERT AFTER INSERT ON main.expense_categories BEGIN INSERT INTO changed VALUES('expense_categories',NEW.id); END;
+CREATE TEMP TRIGGER track_expense_categories_UPDATE AFTER UPDATE ON main.expense_categories BEGIN INSERT INTO changed VALUES('expense_categories',NEW.id); END;
+CREATE TEMP TRIGGER track_expense_categories_DELETE AFTER DELETE ON main.expense_categories BEGIN INSERT INTO changed VALUES('expense_categories',OLD.id); END;
+CREATE TEMP TRIGGER track_payments_INSERT AFTER INSERT ON main.payments BEGIN INSERT INTO changed VALUES('payments',NEW.id); END;
+CREATE TEMP TRIGGER track_payments_UPDATE AFTER UPDATE ON main.payments BEGIN INSERT INTO changed VALUES('payments',NEW.id); END;
+CREATE TEMP TRIGGER track_payments_DELETE AFTER DELETE ON main.payments BEGIN INSERT INTO changed VALUES('payments',OLD.id); END;
 ";
 
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
@@ -239,6 +307,8 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 11 { c.execute_batch(V12).map_err(s)?; }
     if version(c)? == 12 { c.execute_batch(V13).map_err(s)?; }
     if version(c)? == 13 { c.execute_batch(V14).map_err(s)?; }
+    if version(c)? == 14 { c.execute_batch(V15).map_err(s)?; }
+    if version(c)? == 15 { c.execute_batch(V16).map_err(s)?; }
     Ok(())
 }
 
@@ -325,6 +395,10 @@ fn validate(path: &str) -> R<()> {
     if v >= 13 {
         c.prepare("SELECT kind,date_key,last_number FROM document_sequences").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
+    if v >= 15 {
+        c.prepare("SELECT title,expense_date,category_id,payment_method,vendor,description,job_id,receipt_path FROM expenses").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+        c.prepare("SELECT name,description,is_default,is_active FROM expense_categories").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+    }
     if v >= 5 {
         for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
             c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
@@ -340,7 +414,15 @@ fn validate(path: &str) -> R<()> {
 
 #[tauri::command(async)]
 fn backup(db: State<Db>, dir: String) -> R<()> {
-    save_copy(&*db.conn.lock().map_err(s)?, Path::new(&dir), "officedesk-backup")
+    let dir = Path::new(&dir);
+    save_copy(&*db.conn.lock().map_err(s)?, dir, "officedesk-backup")?;
+    let receipts = db.dir.join("receipts");
+    let backup_receipts = dir.join("officedesk-backup_receipts");
+    let _ = fs::remove_dir_all(&backup_receipts);
+    if receipts.exists() {
+        copy_dir(&receipts, &backup_receipts).map_err(s)?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -352,6 +434,14 @@ fn restore(db: State<Db>, path: String) -> R<()> {
     let mut conn = db.conn.lock().map_err(s)?;
     save_copy(&conn, &db.dir.join("backups"), "backup")?;
     conn.restore(DatabaseName::Main, &source, None::<fn(rusqlite::backup::Progress)>).map_err(s)?;
+    let receipt_source = Path::new(&path).with_extension("").with_file_name(
+        format!("{}_receipts", Path::new(&path).file_stem().and_then(|n| n.to_str()).unwrap_or("officedesk-backup"))
+    );
+    let receipt_target = db.dir.join("receipts");
+    let _ = fs::remove_dir_all(&receipt_target);
+    if receipt_source.exists() {
+        copy_dir(&receipt_source, &receipt_target).map_err(s)?;
+    }
     let _ = fs::remove_file(&source);
     migrate(&conn)
 }
@@ -362,7 +452,7 @@ fn print_page(window: tauri::WebviewWindow) -> R<()> { window.print().map_err(s)
 fn tables(conn: &Connection) -> R<Map<String, Value>> {
     let mut tables = Map::new();
     {
-        for table in ["customers", "services", "jobs", "invoices", "payments", "notes", "expenses", "service_addons"] {
+        for table in ["customers", "services", "jobs", "invoices", "payments", "notes", "expenses", "expense_categories", "service_addons"] {
             let mut st = conn.prepare(&format!("SELECT * FROM {table}")).map_err(s)?;
             // Signatures and images are left out.
             let cols: Vec<(usize, String)> = st.column_names().iter().enumerate()
@@ -414,6 +504,42 @@ fn export_csv(db: State<Db>, dir: String) -> R<()> {
     Ok(())
 }
 
+#[tauri::command(async)]
+fn export_expenses_csv(db: State<Db>, dir: String, from: String, to: String) -> R<()> {
+    let conn = db.conn.lock().map_err(s)?;
+    let mut stmt = conn.prepare(
+        "SELECT e.id,e.title,e.amount/100.0 AS amount,e.expense_date,c.name AS category,
+                e.payment_method,e.vendor,e.description,e.job_id,e.receipt_path,e.created_at
+         FROM expenses e LEFT JOIN expense_categories c ON c.id=e.category_id
+         WHERE e.expense_date>=?1 AND e.expense_date<=?2
+         ORDER BY e.expense_date DESC,e.id DESC",
+    ).map_err(s)?;
+    let mut rows = stmt.query([from, to]).map_err(s)?;
+    let mut text = "\u{feff}ID,Title,Amount,Expense Date,Category,Payment Method,Vendor,Description,Order ID,Receipt Path,Created At\r\n".to_string();
+    while let Some(row) = rows.next().map_err(s)? {
+        let values = [
+            row.get::<_, i64>(0).unwrap_or(0).to_string(),
+            row.get::<_, String>(1).unwrap_or_default(),
+            format!("{:.2}", row.get::<_, f64>(2).unwrap_or(0.0)),
+            row.get::<_, String>(3).unwrap_or_default(),
+            row.get::<_, String>(4).unwrap_or_default(),
+            row.get::<_, String>(5).unwrap_or_default(),
+            row.get::<_, String>(6).unwrap_or_default(),
+            row.get::<_, String>(7).unwrap_or_default(),
+            row.get::<_, Option<i64>>(8).unwrap_or(None).map(|v| v.to_string()).unwrap_or_default(),
+            row.get::<_, String>(9).unwrap_or_default(),
+            row.get::<_, String>(10).unwrap_or_default(),
+        ];
+        text.push_str(&values.iter().map(|value| format!("\"{}\"", value.replace('"', "\"\""))).collect::<Vec<_>>().join(","));
+        text.push_str("\r\n");
+    }
+    let stamp: String = conn.query_row("SELECT strftime('%Y%m%d-%H%M%S','now','localtime')", [], |r| r.get(0)).map_err(s)?;
+    let folder = Path::new(&dir).join(format!("officedesk-expenses-{stamp}"));
+    fs::create_dir_all(&folder).map_err(s)?;
+    fs::write(folder.join("expenses.csv"), text).map_err(s)?;
+    Ok(())
+}
+
 // Removes the dated copies made by earlier versions.
 fn prune(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -443,7 +569,13 @@ fn sheets_sync(db: State<Db>, url: String, key: String) -> R<()> {
 
 #[tauri::command]
 fn safety_copy(db: State<Db>) -> R<()> {
-    save_copy(&*db.conn.lock().map_err(s)?, &db.dir.join("backups"), "backup")
+    let dir = db.dir.join("backups");
+    save_copy(&*db.conn.lock().map_err(s)?, &dir, "backup")?;
+    let backup_receipts = dir.join("backup_receipts");
+    let _ = fs::remove_dir_all(&backup_receipts);
+    let receipts = db.dir.join("receipts");
+    if receipts.exists() { copy_dir(&receipts, &backup_receipts).map_err(s)?; }
+    Ok(())
 }
 
 #[tauri::command]
@@ -519,6 +651,55 @@ fn open_officedesk_folder(app: tauri::AppHandle) -> R<()> {
     Ok(())
 }
 
+fn copy_dir(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let target_path = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target_path)?;
+        } else {
+            fs::copy(entry.path(), target_path)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn save_receipt(db: State<Db>, source: String) -> R<String> {
+    let source = PathBuf::from(source);
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !["pdf","png","jpg","jpeg"].contains(&ext.as_str()) {
+        return Err("Receipt must be PDF, PNG, or JPEG.".into());
+    }
+    let metadata = fs::metadata(&source).map_err(s)?;
+    if metadata.len() > 10 * 1024 * 1024 {
+        return Err("Receipt must be 10 MB or smaller.".into());
+    }
+    let receipts = db.dir.join("receipts");
+    fs::create_dir_all(&receipts).map_err(s)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(s)?.as_millis();
+    let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("receipt").replace(|ch: char| !ch.is_ascii_alphanumeric() && ch != '.' && ch != '-' && ch != '_', "_");
+    let file_name = format!("{stamp}-{name}");
+    fs::copy(&source, receipts.join(&file_name)).map_err(s)?;
+    Ok(format!("receipts/{file_name}"))
+}
+
+#[tauri::command(async)]
+fn open_receipt(db: State<Db>, relative_path: String) -> R<()> {
+    let relative = relative_path.replace('\\', "/");
+    if !relative.starts_with("receipts/") || relative.contains("../") {
+        return Err("Invalid receipt path.".into());
+    }
+    let path = db.dir.join(relative);
+    if !path.is_file() {
+        return Err("Receipt file is missing.".into());
+    }
+    let opener = if cfg!(target_os = "windows") { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(&path).spawn().map_err(s)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -534,7 +715,7 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, default_excel_path, open_officedesk_folder, safety_copy, save_pdf])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, export_expenses_csv, excel_sync, default_excel_path, open_officedesk_folder, save_receipt, open_receipt, safety_copy, save_pdf])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }
@@ -597,11 +778,68 @@ mod tests {
     #[test]
     fn numbering_sequences_are_repaired_for_v13_data() {
         let c = Connection::open_in_memory().unwrap();
-        migrate(&c).unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(V2).unwrap();
+        c.execute_batch(V3).unwrap();
+        c.execute_batch(V4).unwrap();
+        c.execute_batch(V5).unwrap();
+        c.execute_batch(V6).unwrap();
+        c.execute_batch(V7).unwrap();
+        c.execute_batch(V8).unwrap();
+        c.execute_batch(V9).unwrap();
+        c.execute_batch(V10).unwrap();
+        c.execute_batch(V11).unwrap();
+        c.execute_batch(V12).unwrap();
+        c.execute_batch(V13).unwrap();
+        c.execute_batch(V14).unwrap();
         c.execute_batch("PRAGMA user_version=13; DROP TABLE IF EXISTS document_sequences; DROP TRIGGER IF EXISTS job_number; DROP TRIGGER IF EXISTS invoice_number; INSERT INTO jobs(customer,items,date,order_number) VALUES('A','[]','2027-01-02','ORD-20270102-0001');").unwrap();
         migrate(&c).unwrap();
         assert_eq!(version(&c).unwrap(), LATEST);
         assert_eq!(count(&c, "SELECT COUNT(*) FROM document_sequences"), 1);
+    }
+
+    #[test]
+    fn expense_migration_backfills_legacy_rows_and_defaults() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(V2).unwrap();
+        c.execute_batch(V3).unwrap();
+        c.execute_batch(V4).unwrap();
+        c.execute_batch(V5).unwrap();
+        c.execute_batch(V6).unwrap();
+        c.execute_batch(V7).unwrap();
+        c.execute_batch("INSERT INTO expenses(date,label,amount) VALUES('2027-01-10','Fuel',1250);").unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM expense_categories"), 11);
+        assert_eq!(count(&c, "SELECT title='Fuel' AND expense_date='2027-01-10' AND amount=1250 AND category_id=11 FROM expenses"), 1);
+    }
+
+    #[test]
+    fn expense_calculations_and_category_totals_are_consistent() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("INSERT INTO expenses(date,label,title,amount,expense_date,category_id,payment_method) VALUES('2027-01-05','Fuel','Fuel',1000,'2027-01-05',4,'Cash'),('2027-01-10','Rent','Rent',5000,'2027-01-10',1,'Bank transfer'),('2027-02-05','Supplies','Supplies',2500,'2027-02-05',6,'Cash');").unwrap();
+        assert_eq!(count(&c, "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date>= '2027-01-01' AND expense_date<= '2027-01-31'"), 6000);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM expenses WHERE job_id IS NULL"), 3);
+        assert_eq!(count(&c, "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE category_id=4"), 1000);
+    }
+
+    #[test]
+    fn expense_job_reference_and_archived_category_are_valid() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("INSERT INTO jobs(customer,items) VALUES('Ann','[]'); UPDATE expense_categories SET is_active=0 WHERE id=1; INSERT INTO expenses(date,label,title,amount,expense_date,category_id,job_id) VALUES('2027-01-10','Rent','Rent',3000,'2027-01-10',1,1);").unwrap();
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM expenses WHERE job_id=1"), 1);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM expense_categories WHERE id=1 AND is_active=0"), 1);
+    }
+
+    #[test]
+    fn expense_rejects_invalid_category_and_job_references() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        assert!(c.execute_batch("INSERT INTO expenses(date,label,title,amount,expense_date,category_id) VALUES('2027-01-10','Bad','Bad',1000,'2027-01-10',999);").is_err());
+        assert!(c.execute_batch("INSERT INTO expenses(date,label,title,amount,expense_date,category_id,job_id) VALUES('2027-01-10','Bad','Bad',1000,'2027-01-10',11,999);").is_err());
+        assert!(c.execute_batch("DELETE FROM expense_categories WHERE id=11").is_ok());
     }
 
     #[test]
