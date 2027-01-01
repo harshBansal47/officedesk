@@ -60,8 +60,9 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     if (ok) clear();
   };
   const remove = async (technician: Row) => {
-    const assigned = jobs.filter((job) => Number(job.technician_id) === Number(technician.id)).length;
-    const confirmed = await ask(`Delete ${technician.name}?${assigned ? ` ${assigned} existing ${assigned === 1 ? "job keeps" : "jobs keep"} the staff member’s name and signature snapshot.` : ""}`, { kind: "warning" });
+    const assigned = jobs.filter((job) => Number(job.technician_id) === Number(technician.id));
+    const active = assigned.filter((job) => !["Completed", "Cancelled"].includes(job.status || "Created")).length;
+    const confirmed = await ask(`Delete ${technician.name}?${active ? ` ${active} active ${active === 1 ? "order keeps" : "orders keep"} the staff member’s name and signature snapshot. Historical orders are also preserved.` : assigned.length ? "Existing historical orders keep the staff member’s name and signature snapshot." : ""}`, { kind: "warning" });
     if (!confirmed) return;
     await run(async () => {
       await q("UPDATE jobs SET technician_signature=COALESCE(NULLIF(technician_signature,''),?) WHERE technician_id=?", [technician.signature_data || "", technician.id]);
@@ -74,7 +75,7 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     <PageHead crumb="Directory / Team" title="Staff">
       <button onClick={() => { clear(); setSelected({}); }}>Add staff</button>
     </PageHead>
-    <p className="mb-4 max-w-3xl text-sm text-(--muted)">Keep staff contact details and signature here. When you assign a staff member to a job, their saved signature is used automatically—no need to upload it again on each work order.</p>
+    <p className="mb-4 max-w-3xl text-sm text-(--muted)">Keep staff contact details and signature here. When you assign a staff member to an order, their saved signature is used automatically—no need to upload it again on each order.</p>
     {selected && <form className="card mb-4 max-w-2xl" onSubmit={save}>
       <h3 className="mb-3 font-semibold">{selected.id ? "Edit staff member" : "New staff member"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -108,15 +109,47 @@ export default function Technicians({ technicians, jobs, run }: Props) {
       <div className="mt-4 flex justify-end gap-2"><button type="button" className="ghost" onClick={clear}>Cancel</button><button type="submit">Save staff member</button></div>
     </form>}
     {technicians.length ? <div className="overflow-x-auto rounded-(--radius)"><table className="w-full">
-      <thead><tr><th>Photo</th><th>Name</th><th>Contact</th><th>Signature</th><th>Assigned jobs</th><th /></tr></thead>
-      <tbody>{technicians.map((technician) => <tr key={technician.id}>
+      <thead><tr><th>Photo</th><th>Name</th><th>Contact</th><th>Signature</th><th>Current workload</th><th /></tr></thead>
+      <tbody>{technicians.map((technician) => {
+        const assigned = jobs.filter((job) => Number(job.technician_id) === Number(technician.id));
+        const active = assigned.filter((job) => !["Completed", "Cancelled"].includes(job.status || "Created"));
+        const inProgress = active.filter((job) => job.status === "In Progress").length;
+        const scheduled = active.filter((job) => job.status === "Scheduled").length;
+        const newOrders = active.filter((job) => ["Created", ""].includes(job.status || "Created")).length;
+        const completed = assigned.filter((job) => job.status === "Completed").length;
+        const cancelled = assigned.filter((job) => job.status === "Cancelled").length;
+        return <tr key={technician.id}>
         <td>{technician.photo_data ? <img src={technician.photo_data} alt={`${technician.name} profile`} className="h-10 w-10 rounded-full object-cover" /> : <span className="text-(--muted)">No photo</span>}</td>
         <td className="font-semibold">{technician.name}</td>
         <td>{[technician.phone, technician.email].filter(Boolean).join(" · ") || <span className="text-(--muted)">—</span>}</td>
         <td>{technician.signature_data ? <img src={technician.signature_data} alt={`${technician.name} saved signature`} className="max-h-10 max-w-28 object-contain" /> : <span className="text-(--muted)">Not added</span>}</td>
-        <td>{jobs.filter((job) => Number(job.technician_id) === Number(technician.id)).length}</td>
+        <td>
+          {active.length ? (
+            <div className="text-sm">
+              <p className="font-semibold">{active.length} active</p>
+              <p className="text-xs text-(--muted)">
+                {[inProgress ? `${inProgress} in progress` : "", scheduled ? `${scheduled} scheduled` : "", newOrders ? `${newOrders} new` : ""].filter(Boolean).join(" · ") || "Active orders"}
+              </p>
+              {(completed > 0 || cancelled > 0) && (
+                <p className="mt-1 text-xs text-(--muted)">
+                  {[completed ? `${completed} completed` : "", cancelled ? `${cancelled} cancelled` : ""].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="text-sm">
+              <p className="text-(--muted)">No active orders</p>
+              {(completed > 0 || cancelled > 0) && (
+                <p className="text-xs text-(--muted)">
+                  {[completed ? `${completed} completed` : "", cancelled ? `${cancelled} cancelled` : ""].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
+          )}
+        </td>
         <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setPhoto(technician.photo_data || ""); setError(""); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
-      </tr>)}</tbody>
-    </table></div> : !selected && <Empty>No staff yet. Add your team once, then assign them to jobs from the work order.</Empty>}
+        </tr>;
+      })}</tbody>
+    </table></div> : !selected && <Empty>No staff yet. Add your team once, then assign them to orders.</Empty>}
   </>;
 }
