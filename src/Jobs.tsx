@@ -85,6 +85,14 @@ export default function Jobs({ onGenerated, only,
       setOpenId(preset.open ?? null);
     }
   }, [preset]);
+  useEffect(() => {
+    try {
+      const draft = JSON.parse(localStorage.getItem("officedesk.newOrderDraft") || "null");
+      setPicked(draft && ((draft.lines?.length > 0) || draft.customer?.phone || draft.customer?.name) ? [{}] : []);
+    } catch {
+      setPicked([]);
+    }
+  }, [creating]);
   const once = async (fn: () => Promise<unknown>, done?: string) => {
     if (busy) return;
     setBusy(true);
@@ -149,6 +157,13 @@ export default function Jobs({ onGenerated, only,
   const saveJobField = (field: string, value: unknown, done = "Order details saved.") =>
     run(() => q(`UPDATE jobs SET ${field}=? WHERE id=?`, [value, job!.id]), done);
   const setJobStatus = (next: string) => {
+    if (next === "Cancelled") {
+      return ask(`Cancel ${orderNumber(job!)}?`, { kind: "warning" }).then((confirmed) => {
+        if (!confirmed) return false;
+        const update = orderStatusUpdate(job!, next);
+        return run(() => invoke("query", update), "Order cancelled.");
+      });
+    }
     const update = orderStatusUpdate(job!, next);
     return run(() => invoke("query", update), "Order status updated.");
   };
@@ -198,8 +213,6 @@ export default function Jobs({ onGenerated, only,
   const hasReportContent = reportFields.some(([field]) => String(job?.[field] ?? "").trim());
   const jobCustomer = job ? customerFields(job.customer) : {};
   const technicianSignature = job?.technician_profile_signature || job?.technician_signature || "";
-  const invoiceBalance = job ? Math.max(0, Number(job.invoice_total || 0) - Number(job.invoice_paid || 0)) : 0;
-  const invoiceStatus = job?.invoice_voided_at ? "Voided" : invoiceBalance === 0 ? "Paid" : Number(job?.invoice_paid || 0) > 0 ? "Partially paid" : "Unpaid";
   const saveCustomerName = (value: string) => saveJobField("customer_signature_name", value);
   const setApproval = (approved: boolean) => {
     if (approved && (!job!.customer_signature || !job!.customer_signature_name.trim())) {
@@ -217,8 +230,8 @@ export default function Jobs({ onGenerated, only,
     return (
       <>
         {createdJobId === job.id && <section className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-          <div className="min-w-0 flex-1"><p className="font-semibold">{orderNumber(job)} created</p><p className="text-sm">{job.invoice_id ? `Invoice #${String(job.invoice_id).padStart(4, "0")} is ready.` : "Your order is ready."} Choose a next step or continue editing the order details.</p></div>
-          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>Open invoice / payment</button>}
+          <div className="min-w-0 flex-1"><p className="font-semibold">{orderNumber(job)} created</p><p className="text-sm">{job.invoice_id ? "An invoice is available." : "Your order is ready."} Choose a next step or continue editing the order details.</p></div>
+          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>Open invoice</button>}
           <button className="ghost" onClick={() => { setCreatedJobId(null); setOpenId(null); }}>Close</button>
         </section>}
         <div className="no-print mb-4 flex gap-2">
@@ -232,7 +245,7 @@ export default function Jobs({ onGenerated, only,
           <button className="ghost" disabled={busy} onClick={repeat}>Repeat order</button>
           {tasksInJob.some((x) => taskState(x) === "Pending") && <button className="ghost" disabled={busy} onClick={markAll}>Mark all done</button>}
           {["Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((st) => <button key={st} disabled={busy} className={`pill ${(job.status || "Created") === st ? "" : "ghost"}`}
-            onClick={() => once(() => q("UPDATE jobs SET status=?, completed_at=CASE WHEN ?='Completed' THEN ? ELSE completed_at END WHERE id=?", [st, st, new Date().toISOString(), job.id]), `Marked ${st}.`)}>{st === "Created" ? "New" : st === "Completed" ? "Done" : st}</button>)}
+            onClick={() => void setJobStatus(st)}>{st === "Created" ? "New" : st === "Completed" ? "Done" : st}</button>)}
         </div>
         <article className="work-order work-order-print mx-auto w-full max-w-[210mm] overflow-visible rounded-2xl border border-slate-200 bg-white px-5 py-6 text-slate-900 shadow-sm sm:px-8 sm:py-8 print:w-[210mm] print:max-w-none print:rounded-none print:border-0 print:px-[12mm] print:py-[10mm] print:shadow-none">
           {/* Document heading */}
@@ -626,7 +639,7 @@ export default function Jobs({ onGenerated, only,
               <p>Completion time: <strong>{job.completed_at ? localTime(job.completed_at) : "Not completed"}</strong></p>
               <p>Staff: <strong>{job.assigned_technician || "Unassigned"}</strong></p>
               <p>Customer approval: <strong>{job.customer_approved ? `Approved by ${job.customer_signature_name} · ${localTime(job.customer_signed_at)}` : "Not recorded"}</strong></p>
-              <p>Related invoice: <strong>{job.invoice_id ? `#${String(job.invoice_id).padStart(4, "0")} · ${job.invoice_paid >= job.invoice_total ? "Paid" : job.invoice_paid > 0 ? "Partially paid" : "Unpaid"}` : "Not billed"}</strong></p>
+              <p>Related invoice: <strong>{job.invoice_id ? `Invoice available` : "Not generated"}</strong></p>
             </div>
             {job.status === "Completed" && job.customer_id && (
               <button className="no-print mt-3 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold" onClick={remindToRebook}>
@@ -748,7 +761,7 @@ export default function Jobs({ onGenerated, only,
   const calendarMonthIndex = calendarDate.getMonth();
   const calendarStart = new Date(calendarYear, calendarMonthIndex, 1).getDay();
   const calendarDays = new Date(calendarYear, calendarMonthIndex + 1, 0).getDate();
-  const calendarOrders = jobs.filter((job) => job.scheduled_at?.slice(0, 7) === calendarMonth);
+  const calendarOrders = shown.filter((job) => job.scheduled_at?.slice(0, 7) === calendarMonth);
 
   if (bulk)
     return (

@@ -9,10 +9,15 @@ const q = (sql: string, params: unknown[] = []) => invoke<Row[]>("query", { sql,
 const id = () => crypto.randomUUID();
 
 export default function NewJob({ customers, services, jobs, biz, taxRate, initial, run, onDone }: Props) {
-  const [custId, setCustId] = useState(initial);
-  const [c, setC] = useState({ phone: "", name: "", email: "", address: "" });
+  const draftKey = "officedesk.newOrderDraft";
+  const savedDraft = (() => {
+    try { return JSON.parse(localStorage.getItem(draftKey) || "null") as Row | null; }
+    catch { return null; }
+  })();
+  const [custId, setCustId] = useState(initial || savedDraft?.custId || "");
+  const [c, setC] = useState(savedDraft?.customer || { phone: "", name: "", email: "", address: "" });
   const [customerFocused, setCustomerFocused] = useState(false);
-  const [lines, setLines] = useState<Row[]>([]);
+  const [lines, setLines] = useState<Row[]>(savedDraft?.lines || []);
   const [addons, setAddons] = useState<Row[]>([]);
   const [newService, setNewService] = useState(false);
   const [serviceSearch, setServiceSearch] = useState("");
@@ -21,7 +26,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
   const [favorites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.favoriteServices") || "[]") as string[]; } catch { return []; } });
   const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("officedesk.recentServices") || "[]") as string[]; } catch { return []; } });
   const [pending, setPending] = useState<number | null>(null);
-  const [when, setWhen] = useState("");
+  const [when, setWhen] = useState(savedDraft?.when || "");
   const [busy, setBusy] = useState(false);
   useDirty("newjob", lines.length > 0 || !!c.phone);
   useEffect(() => {
@@ -29,6 +34,13 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
     q("SELECT * FROM service_addons").then((rows) => { if (current) setAddons(rows); }).catch(() => { if (current) setAddons([]); });
     return () => { current = false; };
   }, [services]);
+  useEffect(() => {
+    if (lines.length || c.phone || c.name || c.email || c.address || custId || when) {
+      localStorage.setItem(draftKey, JSON.stringify({ custId, customer: c, lines, when }));
+    } else {
+      localStorage.removeItem(draftKey);
+    }
+  }, [custId, c, lines, when]);
   useEffect(() => {
     setLines((current) => current.map((line) => {
       const service = services.find((candidate) => String(candidate.id) === String(line.serviceId));
@@ -148,7 +160,10 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       createdId = Number(created.id);
     }, "Order created.");
     setBusy(false);
-    if (ok && createdId) onDone(createdId);
+    if (ok && createdId) {
+      localStorage.removeItem(draftKey);
+      onDone(createdId);
+    }
   };
 
   return (

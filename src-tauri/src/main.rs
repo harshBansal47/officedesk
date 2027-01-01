@@ -159,6 +159,25 @@ COMMIT;";
 const V13: &str = "
 BEGIN;
 DROP TRIGGER IF EXISTS job_receipt;
+DROP TRIGGER IF EXISTS job_number;
+DROP TRIGGER IF EXISTS invoice_number;
+CREATE TABLE IF NOT EXISTS document_sequences(kind TEXT NOT NULL,date_key TEXT NOT NULL,last_number INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,date_key));
+INSERT INTO document_sequences(kind,date_key,last_number)
+SELECT 'order',replace(substr(date,1,10),'-',''),COALESCE(MAX(CAST(substr(order_number,-4) AS INTEGER)),0) FROM jobs WHERE order_number<>'' GROUP BY replace(substr(date,1,10),'-','')
+ON CONFLICT(kind,date_key) DO UPDATE SET last_number=MAX(last_number,excluded.last_number);
+INSERT INTO document_sequences(kind,date_key,last_number)
+SELECT 'invoice',replace(substr(date,1,10),'-',''),COALESCE(MAX(CAST(substr(invoice_number,-4) AS INTEGER)),0) FROM invoices WHERE invoice_number<>'' GROUP BY replace(substr(date,1,10),'-','')
+ON CONFLICT(kind,date_key) DO UPDATE SET last_number=MAX(last_number,excluded.last_number);
+CREATE TRIGGER job_number AFTER INSERT ON jobs WHEN NEW.order_number='' BEGIN
+ INSERT INTO document_sequences(kind,date_key,last_number) VALUES('order',replace(substr(NEW.date,1,10),'-',''),1)
+ ON CONFLICT(kind,date_key) DO UPDATE SET last_number=last_number+1;
+ UPDATE jobs SET order_number='ORD-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT last_number FROM document_sequences WHERE kind='order' AND date_key=replace(substr(NEW.date,1,10),'-',''))) WHERE id=NEW.id;
+END;
+CREATE TRIGGER invoice_number AFTER INSERT ON invoices WHEN NEW.invoice_number='' BEGIN
+ INSERT INTO document_sequences(kind,date_key,last_number) VALUES('invoice',replace(substr(NEW.date,1,10),'-',''),1)
+ ON CONFLICT(kind,date_key) DO UPDATE SET last_number=last_number+1;
+ UPDATE invoices SET invoice_number='INV-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT last_number FROM document_sequences WHERE kind='invoice' AND date_key=replace(substr(NEW.date,1,10),'-',''))) WHERE id=NEW.id;
+END;
 PRAGMA user_version = 13;
 COMMIT;";
 
@@ -277,6 +296,9 @@ fn validate(path: &str) -> R<()> {
     if v >= 12 {
         c.prepare("SELECT order_number FROM jobs").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
         c.prepare("SELECT invoice_number FROM invoices").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
+    }
+    if v >= 13 {
+        c.prepare("SELECT kind,date_key,last_number FROM document_sequences").map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
     if v >= 5 {
         for sql in ["SELECT description,materials FROM services", "SELECT status,scheduled_at,assigned_technician,actual_started_at,completed_at,work_performed,observations,materials_used,additional_work,recommendations,show_owner_signature,technician_signature,customer_signature,customer_signature_name,customer_signed_at,customer_approved FROM jobs", "SELECT job_id,label,image_data FROM job_photos"] {
@@ -542,6 +564,9 @@ mod tests {
         let first_invoice: String = c.query_row("SELECT invoice_number FROM invoices ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
         assert!(first_order.starts_with("ORD-20270102-"));
         assert!(first_invoice.starts_with("INV-20270102-"));
+        c.execute_batch("DELETE FROM jobs WHERE id=(SELECT MAX(id) FROM jobs); INSERT INTO jobs(customer,items,date) VALUES('C','[]','2027-01-02');").unwrap();
+        let latest_order: String = c.query_row("SELECT order_number FROM jobs ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(latest_order, "ORD-20270102-0003");
     }
 
     #[test]

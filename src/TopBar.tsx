@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { customerName } from "./ui";
+import { customerName, invoiceNumber, orderNumber } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -15,8 +15,8 @@ export default function TopBar({ data, go, onRefresh, refreshing }: Props) {
   const hit = (s: string) => s.toLowerCase().includes(t);
   const results = t ? [
     ...data.customers.filter((c) => hit(`${c.name} ${c.phone}`) || (/^[\d\s()+.-]{3,}$/.test(t) && String(c.phone ?? "").replace(/\D/g, "").includes(t.replace(/\D/g, "")))).slice(0, 4).map((c) => ({ key: `c${c.id}`, label: c.name, type: "Customer", open: () => go("Customers", { open: c.id }) })),
-    ...data.jobs.filter((j) => hit(`order ${j.id} ${customerName(j.customer)}`)).slice(0, 4).map((j) => ({ key: `j${j.id}`, label: `Order ${j.id}, ${customerName(j.customer)}`, type: "Order", open: () => go("Jobs", { open: j.id }) })),
-    ...data.invoices.filter((v) => hit(`invoice ${v.id} ${customerName(v.customer)}`)).slice(0, 4).map((v) => ({ key: `i${v.id}`, label: `Invoice ${v.id}, ${customerName(v.customer)}`, type: "Invoice", open: () => go("Invoices", { view: v.id }) })),
+    ...data.jobs.filter((j) => hit(`${orderNumber(j)} order ${j.id} ${customerName(j.customer)}`)).slice(0, 4).map((j) => ({ key: `j${j.id}`, label: `${orderNumber(j)}, ${customerName(j.customer)}`, type: "Order", open: () => go("Jobs", { open: j.id }) })),
+    ...data.invoices.filter((v) => hit(`${invoiceNumber(v)} invoice ${v.id} ${customerName(v.customer)}`)).slice(0, 4).map((v) => ({ key: `i${v.id}`, label: `${invoiceNumber(v)}, ${customerName(v.customer)}`, type: "Invoice", open: () => go("Invoices", { view: v.id }) })),
   ] : [];
   return (
     <div className="topbar no-print">
