@@ -31,7 +31,7 @@ async function build(kind: "invoice" | "job", id: number) {
   if (kind === "job") {
     line(`Status: ${doc.status || "Created"}`);
     if (doc.scheduled_at) line(`Scheduled: ${doc.scheduled_at.replace("T", " ")}`);
-    if (doc.assigned_technician) line(`Technician: ${doc.assigned_technician}`);
+    if (doc.assigned_technician) line(`Staff: ${doc.assigned_technician}`);
   }
   y += 8;
   line(doc.customer);

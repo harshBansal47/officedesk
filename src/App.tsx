@@ -33,7 +33,7 @@ const cents = (v: unknown) => {
     throw new Error("Enter an amount of 0 or more.");
   return Math.round(n * 100);
 };
-const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Technicians", "Settings"] as const;
+const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Staff", "Settings"] as const;
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Today");
@@ -187,7 +187,7 @@ export default function App() {
 
   const groups = [
     ["Work", ["Today", "Jobs", "Invoices"]],
-    ["Directory", ["Customers", "Services", "Technicians"]],
+    ["Directory", ["Customers", "Services", "Staff"]],
     ["System", ["Settings"]],
   ] as const;
   const icons = {
@@ -196,7 +196,7 @@ export default function App() {
     Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-5",
     Customers: "M12 4a4 4 0 110 8 4 4 0 010-8zM4 21c0-8 16-8 16 0",
     Services: "M4 6h16M4 12h16M4 18h10",
-    Technicians: "M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8M20 8v6M17 11h6",
+    Staff: "M16 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8M20 8v6M17 11h6",
     Settings: "M4 8h10M18 8h2M4 16h2M10 16h10M16 6v4M8 14v4",
   };
 
@@ -293,7 +293,7 @@ export default function App() {
           <Services services={data.services} run={run} />
         </div>
 
-        <div hidden={tab !== "Technicians"}>
+        <div hidden={tab !== "Staff"}>
           <Technicians technicians={data.technicians} jobs={data.jobs} run={run} />
         </div>
 

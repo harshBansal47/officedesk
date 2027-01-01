@@ -40,40 +40,40 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     event.preventDefault();
     setError("");
     const cleanName = name.trim();
-    if (!cleanName) { setError("Enter the technician’s name."); return; }
+    if (!cleanName) { setError("Enter the staff member’s name."); return; }
     const duplicate = technicians.find((technician) => technician.id !== selected?.id && technician.name.trim().toLowerCase() === cleanName.toLowerCase());
-    if (duplicate) { setError("A technician with this name already exists."); return; }
+    if (duplicate) { setError("A staff member with this name already exists."); return; }
     const ok = await run(() => selected
       ? q("UPDATE technicians SET name=?,phone=?,email=?,signature_data=? WHERE id=?", [cleanName, phone.trim(), email.trim(), signature, selected.id])
       : q("INSERT INTO technicians(name,phone,email,signature_data) VALUES(?,?,?,?)", [cleanName, phone.trim(), email.trim(), signature]),
-    selected ? "Technician updated." : "Technician added.");
+    selected ? "Staff member updated." : "Staff member added.");
     if (ok) clear();
   };
   const remove = async (technician: Row) => {
     const assigned = jobs.filter((job) => Number(job.technician_id) === Number(technician.id)).length;
-    const confirmed = await ask(`Delete ${technician.name}?${assigned ? ` ${assigned} existing ${assigned === 1 ? "job keeps" : "jobs keep"} the technician name and signature snapshot.` : ""}`, { kind: "warning" });
+    const confirmed = await ask(`Delete ${technician.name}?${assigned ? ` ${assigned} existing ${assigned === 1 ? "job keeps" : "jobs keep"} the staff member’s name and signature snapshot.` : ""}`, { kind: "warning" });
     if (!confirmed) return;
     await run(async () => {
       await q("UPDATE jobs SET technician_signature=COALESCE(NULLIF(technician_signature,''),?) WHERE technician_id=?", [technician.signature_data || "", technician.id]);
       await q("DELETE FROM technicians WHERE id=?", [technician.id]);
       if (selected?.id === technician.id) clear();
-    }, "Technician deleted.");
+    }, "Staff member deleted.");
   };
 
   return <>
-    <PageHead crumb="Directory / Team" title="Technicians">
-      <button onClick={() => { clear(); setSelected({}); }}>Add technician</button>
+    <PageHead crumb="Directory / Team" title="Staff">
+      <button onClick={() => { clear(); setSelected({}); }}>Add staff</button>
     </PageHead>
-    <p className="mb-4 max-w-3xl text-sm text-(--muted)">Keep technician contact details and signature here. When you assign a technician to a job, their saved signature is used automatically—no need to upload it again on each work order.</p>
+    <p className="mb-4 max-w-3xl text-sm text-(--muted)">Keep staff contact details and signature here. When you assign a staff member to a job, their saved signature is used automatically—no need to upload it again on each work order.</p>
     {selected && <form className="card mb-4 max-w-2xl" onSubmit={save}>
-      <h3 className="mb-3 font-semibold">{selected.id ? "Edit technician" : "New technician"}</h3>
+      <h3 className="mb-3 font-semibold">{selected.id ? "Edit staff member" : "New staff member"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Name *<input autoFocus className="mt-1 block w-full" value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label className="text-sm">Phone <input className="mt-1 block w-full" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
         <label className="text-sm sm:col-span-2">Email <input type="email" className="mt-1 block w-full" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
       </div>
       <div className="mt-4 border-t border-(--line) pt-3">
-        <label className="text-sm font-medium">Technician signature <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
+        <label className="text-sm font-medium">Staff signature <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
           try { setSignature(await readSignature(file)); setError(""); }
@@ -81,13 +81,13 @@ export default function Technicians({ technicians, jobs, run }: Props) {
           event.currentTarget.value = "";
         }} /></label>
         <p className="mt-1 text-xs text-(--muted)">PNG or JPEG, up to 2 MB. A transparent PNG works best.</p>
-        {signature && <div className="mt-3 flex items-center gap-3"><img src={signature} alt={`${name || "Technician"} signature preview`} className="max-h-16 max-w-40 object-contain" /><button type="button" className="ghost" onClick={() => setSignature("")}>Remove signature</button></div>}
+        {signature && <div className="mt-3 flex items-center gap-3"><img src={signature} alt={`${name || "Staff"} signature preview`} className="max-h-16 max-w-40 object-contain" /><button type="button" className="ghost" onClick={() => setSignature("")}>Remove signature</button></div>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-(--danger)">{error}</p>}
-      <div className="mt-4 flex justify-end gap-2"><button type="button" className="ghost" onClick={clear}>Cancel</button><button type="submit">Save technician</button></div>
+      <div className="mt-4 flex justify-end gap-2"><button type="button" className="ghost" onClick={clear}>Cancel</button><button type="submit">Save staff member</button></div>
     </form>}
     {technicians.length ? <div className="overflow-x-auto rounded-(--radius)"><table className="w-full">
-      <thead><tr><th>Technician</th><th>Contact</th><th>Signature</th><th>Assigned jobs</th><th /></tr></thead>
+      <thead><tr><th>Name</th><th>Contact</th><th>Signature</th><th>Assigned jobs</th><th /></tr></thead>
       <tbody>{technicians.map((technician) => <tr key={technician.id}>
         <td className="font-semibold">{technician.name}</td>
         <td>{[technician.phone, technician.email].filter(Boolean).join(" · ") || <span className="text-(--muted)">—</span>}</td>
@@ -95,6 +95,6 @@ export default function Technicians({ technicians, jobs, run }: Props) {
         <td>{jobs.filter((job) => Number(job.technician_id) === Number(technician.id)).length}</td>
         <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setError(""); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
       </tr>)}</tbody>
-    </table></div> : !selected && <Empty>No technicians yet. Add your team once, then assign them to jobs from the work order.</Empty>}
+    </table></div> : !selected && <Empty>No staff yet. Add your team once, then assign them to jobs from the work order.</Empty>}
   </>;
 }
