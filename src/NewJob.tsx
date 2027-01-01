@@ -81,13 +81,30 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       setLines((old) => [...old, { key: id(), serviceId: s.id, priceOverridden: false, tasksEdited: false, name: s.name, price: s.price, unit: s.unit, qty: 1, tasks: parseTasks(s.checklist), addons: rows.filter((a) => String(a.service_id) === String(s.id)).map((a) => ({ name: a.name, price: a.price, catalogPrice: a.price, priceOverridden: false, qty: 1, on: false })) }]); setServicePickerOpen(false); });
   }, [pending, services]);
   const edit = (i: number, change: Row) => setLines(lines.map((l, j) => (j === i ? { ...l, ...change } : l)));
+  // Reuses last time's work at today's prices. Anything no longer in the catalogue keeps its old price.
   const sameAsLast = () => {
     const previous = JSON.parse(last!.items) as Row[];
-    setLines(previous.map((line) => ({
-      key: id(), serviceId: line.serviceId, priceOverridden: true, tasksEdited: true,
-      name: line.name, price: line.price, unit: line.unit || "", qty: Number(line.qty) || 1,
-      addons: [], tasks: ((line.tasks ?? []) as Row[]).map((task) => ({ text: String(task.text ?? ""), on: true })),
-    })));
+    const next: Row[] = [];
+    for (const line of previous) {
+      const parent = !line.serviceId && next.find((p) => String(line.name).startsWith(`${p.name}: `));
+      if (parent) {
+        const name = String(line.name).slice(parent.name.length + 2);
+        const qty = Number(line.qty) || 1;
+        const listed = parent.addons.find((a: Row) => a.name === name);
+        if (listed) Object.assign(listed, { on: true, qty });
+        else parent.addons.push({ name, custom: true, price: line.price, catalogPrice: line.price, priceOverridden: true, qty, on: true });
+        continue;
+      }
+      const service = services.find((s) => String(s.id) === String(line.serviceId));
+      next.push({
+        key: id(), serviceId: line.serviceId, priceOverridden: !service, tasksEdited: true,
+        name: service?.name ?? line.name, price: service ? service.price : line.price, lastPrice: line.price,
+        unit: (service ? service.unit : line.unit) || "", qty: Number(line.qty) || 1,
+        addons: addons.filter((a) => service && String(a.service_id) === String(service.id)).map((a) => ({ name: a.name, price: a.price, catalogPrice: a.price, priceOverridden: false, qty: 1, on: false })),
+        tasks: ((line.tasks ?? []) as Row[]).map((task) => ({ text: String(task.text ?? ""), on: true })),
+      });
+    }
+    setLines(next);
   };
 
   const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price) + l.addons.reduce((n: number, a: Row) => n + (a.on ? a.price * (Number(a.qty) || 1) : 0), 0), 0);
@@ -221,6 +238,9 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         <h3 className="font-semibold">Review job</h3>
         {lines.map((l) => <p key={l.key} className="flex justify-between gap-2"><span>{l.name} × {l.qty}</span><span>{money(Math.round(l.qty * l.price) + l.addons.reduce((t: number, a: Row) => t + (a.on ? a.price * (Number(a.qty) || 1) : 0), 0))}</span></p>)}
         {!lines.length && <p className="text-(--muted)">Choose a service to start.</p>}
+        {lines.map((l, i) => l.lastPrice !== undefined && l.lastPrice !== l.price && <p key={`last-${l.key}`} className="rounded bg-amber-50 p-2 text-xs">
+          {l.name}: now {money(l.price)}, last time {money(l.lastPrice)}. <button type="button" className="ghost" onClick={() => edit(i, { price: l.lastPrice, priceOverridden: true })}>Use last price</button>
+        </p>)}
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-(--line) pt-3 text-sm">
           <dt className="text-(--muted)">Customer</dt><dd className="text-right font-medium">{chosen?.name || c.name.trim() || (c.phone.trim() ? "New customer" : "Choose customer")}</dd>
           <dt className="text-(--muted)">Services</dt><dd className="text-right">{lines.length}</dd>
@@ -229,9 +249,11 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         </dl>
         <label>When (optional) <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
         <div className="border-t border-(--line) pt-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><span>{money(sub)}</span></p>{taxRate > 0 && <p className="mt-1 flex justify-between text-(--muted)"><span>{biz.tax_name || "Tax"} ({taxRate}%)</span><span>{money(total - sub)}</span></p>}</div>
-        <strong className="border-t border-(--line) pt-2 text-xl">Total {money(total)}</strong>
-        <p className="text-xs text-(--muted)">An invoice is created with the job. Payment can be recorded later.</p>
+        <p className="text-xs text-(--muted)">An invoice is created with the job.</p>
+        <div className="summary-actions">
+        <strong className="text-xl">Total {money(total)}</strong>
         <button className="cta big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create job & invoice"}</button>
+        </div>
       </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}
     </div>

@@ -203,3 +203,12 @@ tbody tr:hover { background: var(--brand-soft); }
   .split { grid-template-columns: minmax(0, 1fr); }
   .split > .summary { position: static; }
 }
+
+.summary-actions { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+/* Small windows: keep the total and Create button on screen. */
+@media (max-width: 900px), (max-height: 600px) {
+  .split { display: block; }
+  .split > .summary { display: contents; }
+  .split > .summary > * { margin-top: 10px; }
+  .split > .summary > .summary-actions { position: sticky; bottom: -20px; z-index: 12; flex-direction: row; align-items: center; justify-content: space-between; margin: 12px -20px 0; padding: 10px 20px; background: var(--surface); box-shadow: var(--shadow); }
+}
