@@ -6,6 +6,8 @@ use tauri::{Manager, State};
 
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
+// Newest database version. Raise it together with each new upgrade step.
+const LATEST: i64 = 10;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -136,7 +138,7 @@ COMMIT;";
 fn version(c: &Connection) -> R<i64> { c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(s) }
 
 fn migrate(c: &Connection) -> R<()> {
-    if version(c)? > 10 { return Err("This data is from a newer version of OfficeDesk.".into()); }
+    if version(c)? > LATEST { return Err("This data is from a newer version of OfficeDesk.".into()); }
     if version(c)? == 0 { c.execute_batch(SCHEMA).map_err(s)?; }
     if version(c)? == 1 { c.execute_batch(V2).map_err(s)?; }
     if version(c)? == 2 { c.execute_batch(V3).map_err(s)?; }
@@ -231,7 +233,7 @@ fn validate(path: &str) -> R<()> {
         "SELECT id,name,price FROM services", "SELECT id,date,customer,items,tax,total,paid FROM invoices"] {
         c.prepare(sql).map_err(|_| "This file is not an OfficeDesk backup.".to_string())?;
     }
-    if check != "ok" || !(1..=9).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
+    if check != "ok" || !(1..=LATEST).contains(&v) { return Err("This backup is damaged or from another version.".into()); }
     Ok(())
 }
 
@@ -351,6 +353,47 @@ fn save_pdf(app: tauri::AppHandle, name: String, data: Vec<u8>) -> R<()> {
     Ok(())
 }
 
+// Writes every table to its own worksheet. A temporary file is renamed over the old one,
+// so a failed save never leaves a half-written workbook behind.
+fn write_xlsx(conn: &Connection, path: &Path) -> R<()> {
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let bold = rust_xlsxwriter::Format::new().set_bold();
+    for (name, rows) in tables(conn)? {
+        let sheet = book.add_worksheet();
+        sheet.set_name(&name).map_err(s)?;
+        for (r, row) in rows.as_array().into_iter().flatten().enumerate() {
+            for (c, value) in row.as_array().into_iter().flatten().enumerate() {
+                let (r, c) = (r as u32, c as u16);
+                if r == 0 {
+                    sheet.write_string_with_format(r, c, value.as_str().unwrap_or(""), &bold).map_err(s)?;
+                } else if let Some(number) = value.as_f64() {
+                    sheet.write_number(r, c, number).map_err(s)?;
+                } else {
+                    // Written as text, never as a formula. Excel allows 32,767 characters in a cell.
+                    let text: String = value.as_str().unwrap_or("").chars().take(32000).collect();
+                    sheet.write_string(r, c, &text).map_err(s)?;
+                }
+            }
+        }
+        sheet.set_column_range_width(0, 15, 18).map_err(s)?;
+    }
+    let temp = path.with_extension("xlsx.tmp");
+    book.save(&temp).map_err(s)?;
+    fs::rename(&temp, path).map_err(|_| {
+        let _ = fs::remove_file(&temp);
+        "Could not replace the file. If it is open in Excel, close it; it will be saved on the next change.".to_string()
+    })
+}
+
+#[tauri::command(async)]
+fn excel_sync(db: State<Db>, path: String) -> R<()> {
+    let path = PathBuf::from(path);
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) {
+        return Err("Choose a file ending in .xlsx.".into());
+    }
+    write_xlsx(&*db.conn.lock().map_err(s)?, &path)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -365,7 +408,62 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, safety_copy, save_pdf])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, safety_copy, save_pdf])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(c: &Connection, sql: &str) -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() }
+
+    #[test]
+    fn upgrades_old_data_without_losing_it() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch("INSERT INTO customers(name) VALUES('Ann'); INSERT INTO services(name,price) VALUES('Wash',500);").unwrap();
+        migrate(&c).unwrap();
+        migrate(&c).unwrap(); // a second launch must also work
+        assert_eq!(version(&c).unwrap(), LATEST);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM customers"), 1);
+        assert_eq!(count(&c, "SELECT price FROM services"), 500);
+    }
+
+    #[test]
+    fn a_job_creates_and_cancels_its_invoice() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("UPDATE business SET tax_rate=10; INSERT INTO jobs(customer,items) VALUES('Ann','[{\"qty\":8,\"price\":500}]');").unwrap();
+        assert_eq!(count(&c, "SELECT total FROM invoices"), 4400);
+        c.execute_batch("UPDATE jobs SET status='Cancelled'").unwrap();
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM invoices WHERE voided_at<>''"), 1);
+    }
+
+    #[test]
+    fn excel_file_is_written_and_replaced() {
+        let path = std::env::temp_dir().join("officedesk-test.xlsx");
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        write_xlsx(&c, &path).unwrap();
+        c.execute_batch("INSERT INTO customers(name,phone) VALUES('=Ann','+1555')").unwrap();
+        write_xlsx(&c, &path).unwrap();
+        assert!(fs::metadata(&path).unwrap().len() > 0);
+    }
+
+    #[test]
+    fn backups_are_valid_and_other_files_are_refused() {
+        let dir = std::env::temp_dir().join(format!("officedesk-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        save_copy(&c, &dir, "test").unwrap();
+        let backup = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(validate(backup.to_str().unwrap()), Ok(()));
+        let other = dir.join("notes.txt");
+        fs::write(&other, "not a database").unwrap();
+        assert!(validate(other.to_str().unwrap()).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

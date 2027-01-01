@@ -1,5 +1,6 @@
 import TopBar from "./TopBar";
 import Today from "./Today";
+import ExcelSync from "./ExcelSync";
 import SheetsSync from "./SheetsSync";
 import { useCallback, useEffect, useState, FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -391,6 +392,7 @@ export default function App() {
             </div>
             <button>Save details</button>
           </form>
+          <ExcelSync data={data} />
           <SheetsSync data={data} />
           <section className="card mt-4 max-w-md">
             <h3 className="font-semibold">Backup and restore</h3>

@@ -9,7 +9,7 @@ export default function TopBar({ data, go }: Props) {
   const t = text.trim().toLowerCase();
   const hit = (s: string) => s.toLowerCase().includes(t);
   const results = t ? [
-    ...data.customers.filter((c) => hit(`${c.name} ${c.phone}`)).slice(0, 4).map((c) => ({ key: `c${c.id}`, label: c.name, type: "Customer", open: () => go("Customers", { open: c.id }) })),
+    ...data.customers.filter((c) => hit(`${c.name} ${c.phone}`) || (/^[\d\s()+.-]{3,}$/.test(t) && String(c.phone ?? "").replace(/\D/g, "").includes(t.replace(/\D/g, "")))).slice(0, 4).map((c) => ({ key: `c${c.id}`, label: c.name, type: "Customer", open: () => go("Customers", { open: c.id }) })),
     ...data.jobs.filter((j) => hit(`job ${j.id} ${customerName(j.customer)}`)).slice(0, 4).map((j) => ({ key: `j${j.id}`, label: `Job ${j.id}, ${customerName(j.customer)}`, type: "Job", open: () => go("Jobs", { open: j.id }) })),
     ...data.invoices.filter((v) => hit(`invoice ${v.id} ${customerName(v.customer)}`)).slice(0, 4).map((v) => ({ key: `i${v.id}`, label: `Invoice ${v.id}, ${customerName(v.customer)}`, type: "Invoice", open: () => go("Invoices", { view: v.id }) })),
   ] : [];

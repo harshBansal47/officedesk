@@ -184,7 +184,7 @@ export default function Jobs({ onGenerated, only,
         {createdJobId === job.id && <section className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
           <div className="min-w-0 flex-1"><p className="font-semibold">Job #{String(job.id).padStart(4, "0")} created</p><p className="text-sm">{job.invoice_id ? `Invoice #${String(job.invoice_id).padStart(4, "0")} is ready.` : "Your job is ready."} Choose a next step or continue editing the work order.</p></div>
           {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>Open invoice / payment</button>}
-          <button className="ghost" onClick={() => { setCreatedJobId(null); setOpenId(null); }}>Done</button>
+          <button className="ghost" onClick={() => { setCreatedJobId(null); setOpenId(null); }}>Close</button>
         </section>}
         <div className="no-print mb-4 flex gap-2">
           <button onClick={() => setOpenId(null)}>Back</button>

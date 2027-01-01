@@ -11,12 +11,6 @@ export default function Today({ data, run, go }: Props) {
   const [stage, setStage] = useState("New");
   const [picking, setPicking] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [collectedToday, setCollectedToday] = useState(0);
-  useEffect(() => {
-    invoke<Row[]>("query", { sql: "SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE date(date)=date('now','localtime')", params: [] })
-      .then((rows) => setCollectedToday(Number(rows[0]?.amount || 0)))
-      .catch(() => setCollectedToday(0));
-  }, [data.invoices]);
   const money = (v: number) => {
     try { return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v / 100); }
     catch { return (v / 100).toFixed(2); }
@@ -36,7 +30,6 @@ export default function Today({ data, run, go }: Props) {
   const overdue = actionable.filter((job) => Boolean(job.scheduled_at) && job.scheduled_at.slice(0, 10) < todayKey);
   const localToday = today.toLocaleDateString();
   const completedToday = jobs.filter((job) => job.status === "Completed" && job.completed_at && new Date(job.completed_at).toLocaleDateString() === localToday).length;
-  const outstanding = invoices.filter((invoice) => !invoice.voided_at).reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total || 0) - Number(invoice.paid || 0)), 0);
   // Customers whose latest job is more than 60 days old.
   const cutoff = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
   const winBack = customers.filter((c) => {
@@ -55,8 +48,6 @@ export default function Today({ data, run, go }: Props) {
     </div>
     <section className="mb-4 grid gap-3 sm:grid-cols-3">
       <button className="tile" onClick={() => go("Jobs")}><strong>{completedToday}</strong><span>Jobs completed today</span></button>
-      <button className="tile" onClick={() => go("Invoices")}><strong>{money(collectedToday)}</strong><span>Payments collected today</span></button>
-      <button className="tile" onClick={() => go("Invoices")}><strong>{money(outstanding)}</strong><span>Outstanding invoice balance</span></button>
     </section>
     {!biz.name && <button className="ghost mb-3" onClick={() => go("Settings")}>Add your business name</button>}
     <FollowUps data={data} open={(open) => go("Customers", { open })} />

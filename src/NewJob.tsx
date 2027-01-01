@@ -129,8 +129,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         const email = c.email.trim().toLowerCase();
         const duplicate = customers.find((existing) =>
           (normalizedPhone.length >= 7 && String(existing.phone ?? "").replace(/\D/g, "") === normalizedPhone) ||
-          (email && String(existing.email ?? "").trim().toLowerCase() === email) ||
-          (existing.name.trim().toLowerCase() === c.name.trim().toLowerCase() && (!phone || !existing.phone || String(existing.phone).replace(/\D/g, "") === normalizedPhone)));
+          (email && String(existing.email ?? "").trim().toLowerCase() === email));
         if (duplicate) {
           customer = duplicate;
           setCustId(String(duplicate.id));
@@ -189,7 +188,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         </> : <button className="ghost" onClick={() => setServicePickerOpen(true)}>+ Add another service</button>}
         {lines.map((l, i) => <div key={l.key} className="mt-3 border-t border-(--line) pt-3">
           <div className="flex items-center gap-2"><strong className="flex-1">{l.name}</strong>
-            <label>{l.unit ? `Number of ${l.unit}` : "Qty"} <input aria-label={`Quantity for ${l.name}`} type="number" min="1" step={l.unit ? "any" : "1"} className="w-20" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(1, Number(e.target.value)) })} /></label>
+            <label>{l.unit ? `Number of ${l.unit}` : "Qty"} <input aria-label={`Quantity for ${l.name}`} type="number" min="0" step={l.unit ? "any" : "1"} className="w-20" value={l.qty || ""} onChange={(e) => edit(i, { qty: Math.max(0, Number(e.target.value)) })} /></label>
             <span>{money(Math.round(l.qty * l.price))}</span>
             <button className="ghost" aria-label={`Remove ${l.name}`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button></div>
           <label className="mt-2 flex items-center gap-2 text-sm text-(--muted)">{l.unit ? `Price per ${l.unit}` : "Price per service"}
@@ -252,7 +251,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         <p className="text-xs text-(--muted)">An invoice is created with the job.</p>
         <div className="summary-actions">
         <strong className="text-xl">Total {money(total)}</strong>
-        <button className="cta big" disabled={busy || !lines.length || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create job & invoice"}</button>
+        <button className="cta big" disabled={busy || !lines.length || lines.some((l) => !(l.qty > 0)) || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create job & invoice"}</button>
         </div>
       </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}
