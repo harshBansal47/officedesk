@@ -51,6 +51,7 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   const [newSignal, setNewSignal] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   const [preset, setPreset] = useState<{ n: number; tab: string; cust: string; view?: number; open?: number }>({ n: 0, tab: "", cust: "" });
   const [bizDirty, setBizDirty] = useState(false);
@@ -89,6 +90,7 @@ export default function App() {
   const load = useCallback((force = false) => {
     const next = loading_.current.catch(() => {}).then(async () => {
       try {
+        setLoadError("");
         if (force) {
           await q("DELETE FROM temp.changed");
           const [customers, invoices, jobs, services, technicians, biz] = await Promise.all([
@@ -121,6 +123,7 @@ export default function App() {
         setData({ customers, services, technicians, invoices, biz: biz[0], jobs });
       } catch (e) {
         cache.current = null; // read everything again next time
+        setLoadError(e instanceof Error ? e.message : String(e));
         throw e;
       }
     });
@@ -301,6 +304,15 @@ export default function App() {
       </nav>
       <main className="min-w-0 flex-1 overflow-auto p-5 print:overflow-visible">
         <TopBar data={data} go={go} onRefresh={() => void refreshData()} refreshing={refreshing} />
+        {loadError && (
+          <div role="alert" className="no-print card mb-4 border-l-4 border-l-(--danger)">
+            <p className="font-semibold">Could not load the latest data.</p>
+            <p className="mt-1 text-sm text-(--muted)">{loadError}</p>
+            <button type="button" className="mt-3" onClick={() => void refreshData()} disabled={refreshing}>
+              Retry
+            </button>
+          </div>
+        )}
         {msg && (
           <div
             role={failed ? "alert" : "status"}
@@ -312,7 +324,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {tab === "Today" && <Today data={data} run={run} go={go} />}
+        {tab === "Today" &&         <Today data={data} run={run} go={go} />}
         <div hidden={tab !== "Invoices"}>
           <Invoices
             customers={data.customers}

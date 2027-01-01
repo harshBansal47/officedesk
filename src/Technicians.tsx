@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Empty, PageHead } from "./ui";
+import { Empty, PageHead, useDirty } from "./ui";
 
 type Row = Record<string, any>;
 type Props = { technicians: Row[]; jobs: Row[]; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean> };
@@ -31,6 +31,8 @@ export default function Technicians({ technicians, jobs, run }: Props) {
   const [signature, setSignature] = useState("");
   const [photo, setPhoto] = useState("");
   const [error, setError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  useDirty("staff", dirty);
 
   useEffect(() => {
     if (!selected) return;
@@ -45,7 +47,7 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     }
   }, [technicians]);
 
-  const clear = () => { setSelected(null); setName(""); setPhone(""); setEmail(""); setSignature(""); setPhoto(""); setError(""); };
+  const clear = () => { setSelected(null); setName(""); setPhone(""); setEmail(""); setSignature(""); setPhoto(""); setError(""); setDirty(false); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
@@ -53,9 +55,13 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     if (!cleanName) { setError("Enter the staff member’s name."); return; }
     const duplicate = technicians.find((technician) => technician.id !== selected?.id && technician.name.trim().toLowerCase() === cleanName.toLowerCase());
     if (duplicate) { setError("A staff member with this name already exists."); return; }
+    const cleanPhone = phone.replace(/\D/g, "");
+    if (cleanPhone && cleanPhone.length !== 10) { setError("Phone number must contain exactly 10 digits."); return; }
+    const phoneDuplicate = technicians.find((technician) => technician.id !== selected?.id && cleanPhone && String(technician.phone ?? "").replace(/\D/g, "") === cleanPhone);
+    if (phoneDuplicate) { setError("A staff member with this phone number already exists."); return; }
     const ok = await run(() => selected?.id
-      ? q("UPDATE technicians SET name=?,phone=?,email=?,signature_data=?,photo_data=? WHERE id=?", [cleanName, phone.trim(), email.trim(), signature, photo, selected.id])
-      : q("INSERT INTO technicians(name,phone,email,signature_data,photo_data) VALUES(?,?,?,?,?)", [cleanName, phone.trim(), email.trim(), signature, photo]),
+      ? q("UPDATE technicians SET name=?,phone=?,email=?,signature_data=?,photo_data=? WHERE id=?", [cleanName, cleanPhone, email.trim(), signature, photo, selected.id])
+      : q("INSERT INTO technicians(name,phone,email,signature_data,photo_data) VALUES(?,?,?,?,?)", [cleanName, cleanPhone, email.trim(), signature, photo]),
     selected?.id ? "Staff member updated." : "Staff member added.");
     if (ok) clear();
   };
@@ -79,31 +85,31 @@ export default function Technicians({ technicians, jobs, run }: Props) {
     {selected && <form className="card mb-4 max-w-2xl" onSubmit={save}>
       <h3 className="mb-3 font-semibold">{selected.id ? "Edit staff member" : "New staff member"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">Name *<input autoFocus className="mt-1 block w-full" value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label className="text-sm">Phone <input type="tel" maxLength={10} className="mt-1 block w-full" value={phone} onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))} /></label>
-        <label className="text-sm sm:col-span-2">Email <input type="email" className="mt-1 block w-full" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label className="text-sm">Name *<input autoFocus maxLength={150} className="mt-1 block w-full" value={name} onChange={(event) => { setName(event.target.value); setDirty(true); }} /></label>
+        <label className="text-sm">Phone <input type="tel" maxLength={10} className="mt-1 block w-full" value={phone} onChange={(event) => { setPhone(event.target.value.replace(/\D/g, "").slice(0, 10)); setDirty(true); }} /></label>
+        <label className="text-sm sm:col-span-2">Email <input type="email" maxLength={254} className="mt-1 block w-full" value={email} onChange={(event) => { setEmail(event.target.value); setDirty(true); }} /></label>
       </div>
       <div className="mt-4 border-t border-(--line) pt-3">
         <label className="text-sm font-medium">Profile photo <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
-          try { setPhoto(await readPhoto(file)); setError(""); }
+          try { setPhoto(await readPhoto(file)); setDirty(true); setError(""); }
           catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
           event.currentTarget.value = "";
         }} /></label>
         <p className="mt-1 text-xs text-(--muted)">PNG or JPEG, up to 2 MB.</p>
-        {photo && <div className="mt-3 flex items-center gap-3"><img src={photo} alt={`${name || "Staff"} profile photo`} className="h-16 w-16 rounded-full object-cover" /><button type="button" className="ghost" onClick={() => setPhoto("")}>Remove photo</button></div>}
+        {photo && <div className="mt-3 flex items-center gap-3"><img src={photo} alt={`${name || "Staff"} profile photo`} className="h-16 w-16 rounded-full object-cover" /><button type="button" className="ghost" onClick={() => { setPhoto(""); setDirty(true); }}>Remove photo</button></div>}
       </div>
       <div className="mt-4 border-t border-(--line) pt-3">
         <label className="text-sm font-medium">Staff signature <input type="file" accept="image/png,image/jpeg" className="mt-2 block w-full" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
-          try { setSignature(await readSignature(file)); setError(""); }
+          try { setSignature(await readSignature(file)); setDirty(true); setError(""); }
           catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
           event.currentTarget.value = "";
         }} /></label>
         <p className="mt-1 text-xs text-(--muted)">PNG or JPEG, up to 2 MB. A transparent PNG works best.</p>
-        {signature && <div className="mt-3 flex items-center gap-3"><img src={signature} alt={`${name || "Staff"} signature preview`} className="max-h-16 max-w-40 object-contain" /><button type="button" className="ghost" onClick={() => setSignature("")}>Remove signature</button></div>}
+        {signature && <div className="mt-3 flex items-center gap-3"><img src={signature} alt={`${name || "Staff"} signature preview`} className="max-h-16 max-w-40 object-contain" /><button type="button" className="ghost" onClick={() => { setSignature(""); setDirty(true); }}>Remove signature</button></div>}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-(--danger)">{error}</p>}
       <div className="mt-4 flex justify-end gap-2"><button type="button" className="ghost" onClick={clear}>Cancel</button><button type="submit">Save staff member</button></div>
@@ -147,7 +153,7 @@ export default function Technicians({ technicians, jobs, run }: Props) {
             </div>
           )}
         </td>
-        <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setPhoto(technician.photo_data || ""); setError(""); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
+        <td><div className="flex justify-end gap-2"><button className="ghost" onClick={() => { setSelected(technician); setName(technician.name || ""); setPhone(technician.phone || ""); setEmail(technician.email || ""); setSignature(technician.signature_data || ""); setPhoto(technician.photo_data || ""); setError(""); setDirty(false); }}>Edit</button><button className="ghost" onClick={() => void remove(technician)}>Delete</button></div></td>
         </tr>;
       })}</tbody>
     </table></div> : !selected && <Empty>No staff yet. Add your team once, then assign them to orders.</Empty>}

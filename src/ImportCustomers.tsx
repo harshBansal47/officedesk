@@ -43,6 +43,7 @@ export default function ImportCustomers({ customers, run }: { customers: Row[]; 
   const emails = new Set(customers.map((c) => emailKey(c.email)).filter(Boolean));
   const names = new Set(customers.map((c) => emailKey(c.name)));
   const fresh: Row[] = [];
+  const invalid: Row[] = [];
   for (const row of rows.slice(1)) {
     const value = (f: string) => (row[map[f]] ?? "").trim();
     const c = { name: value("name"), phone: value("phone"), email: value("email"), address: value("address") };
@@ -50,7 +51,11 @@ export default function ImportCustomers({ customers, run }: { customers: Row[]; 
     const last = rows[0].findIndex((h) => /last name|family name|surname/i.test(h));
     if (last >= 0 && last !== map.name && /first|given/i.test(rows[0][map.name] ?? "")) c.name = `${c.name} ${(row[last] ?? "").trim()}`.trim();
     const p = phoneKey(c.phone), e = emailKey(c.email);
-    if (!c.name || (p && phones.has(p)) || (e && emails.has(e)) || (!p && !e && names.has(emailKey(c.name)))) continue;
+    if (!c.name || (p && p.length !== 10) || (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) {
+      invalid.push({ ...c, reason: !c.name ? "Missing name" : p && p.length !== 10 ? "Phone must have 10 digits" : "Invalid email" });
+      continue;
+    }
+    if ((p && phones.has(p)) || (e && emails.has(e)) || (!p && !e && names.has(emailKey(c.name)))) continue;
     if (p) phones.add(p);
     if (e) emails.add(e);
     names.add(emailKey(c.name));
@@ -77,8 +82,9 @@ export default function ImportCustomers({ customers, run }: { customers: Row[]; 
           {FIELDS.map((f) => <label key={f} className="capitalize">{f} <select value={map[f]} onChange={(e) => setMap({ ...map, [f]: Number(e.target.value) })}>
             <option value={-1}>Not in file</option>{rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></label>)}
         </div>
-        <p>{fresh.length} new, {rows.length - 1 - fresh.length} skipped (duplicate or no name). Existing customers are not changed.</p>
+        <p>{fresh.length} new, {rows.length - 1 - fresh.length - invalid.length} duplicate or no-name rows skipped, {invalid.length} invalid rows skipped.</p>
         {fresh.slice(0, 5).map((c, i) => <p key={i} className="text-(--muted)">{[c.name, c.phone, c.email, c.address].filter(Boolean).join(" · ")}</p>)}
+        {invalid.slice(0, 5).map((c, i) => <p key={`invalid-${i}`} className="text-sm text-(--danger)">{c.reason}: {[c.name, c.phone, c.email].filter(Boolean).join(" · ") || "Blank row"}</p>)}
         <div className="mt-2 flex gap-2">
           <button disabled={busy || !fresh.length} onClick={save}>{busy ? "Importing…" : `Import ${fresh.length}`}</button>
           <button className="ghost" onClick={() => setRows([])}>Cancel</button>

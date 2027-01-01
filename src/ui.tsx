@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 
 export const PageHead = ({
@@ -49,6 +49,31 @@ export const orderNumber = (row: Record<string, any>) =>
   row?.order_number || `ORD-${String(row?.date || "").replaceAll("-", "").slice(0, 8) || "00000000"}-${String(row?.id || 0).padStart(4, "0")}`;
 export const invoiceNumber = (row: Record<string, any>) =>
   row?.invoice_number || `INV-${String(row?.date || "").replaceAll("-", "").slice(0, 8) || "00000000"}-${String(row?.id || 0).padStart(4, "0")}`;
+export const orderStatusUpdate = (row: Record<string, any>, status: string, now = new Date().toISOString()) => ({
+  sql: "UPDATE jobs SET status=?,actual_started_at=CASE WHEN ? IN ('In Progress','Completed') THEN COALESCE(NULLIF(actual_started_at,''),?) ELSE actual_started_at END,completed_at=CASE WHEN ?='Completed' THEN COALESCE(NULLIF(completed_at,''),?) ELSE '' END WHERE id=?",
+  params: [status, status, now, status, now, row.id],
+});
+export class ErrorBoundary extends Component<{ children: ReactNode }, { error: string }> {
+  state = { error: "" };
+  static getDerivedStateFromError(error: Error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("OfficeDesk render error", error, info);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="grid min-h-screen place-items-center bg-(--canvas) p-6">
+        <div className="card max-w-md text-center">
+          <h2>OfficeDesk needs to reload</h2>
+          <p className="mt-2 text-sm text-(--muted)">{this.state.error}</p>
+          <button className="mt-4" onClick={() => location.reload()}>Reload app</button>
+        </div>
+      </main>
+    );
+  }
+}
 export const customerFields = (snapshot: string) => {
   const fields: Record<string, string> = {};
   let labeled = false;

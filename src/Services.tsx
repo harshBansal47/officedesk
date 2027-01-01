@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { Drawer, Empty, PageHead } from "./ui";
 
 type Row = Record<string, any>;
@@ -39,7 +40,7 @@ export function ServiceDrawer({ service, run, onClose }: { service: Row; run: Ru
   const row = <T,>(list: T[], i: number, c: Partial<T>) => list.map((x, j) => (j === i ? { ...x, ...c } : x));
   return (
     <Drawer title={service.id ? "Edit service" : "New service"} dirty={dirty} onClose={() => onClose()} onSave={save}>
-      <label>Name<input className="block w-full" required value={f.name} onChange={(e) => change({ name: e.target.value })} /></label>
+      <label>Name<input className="block w-full" required maxLength={150} value={f.name} onChange={(e) => change({ name: e.target.value })} /></label>
       <label>How is it priced?<select className="block w-full" value={f.pricing} onChange={(e) => change({ pricing: e.target.value })}>
         {Object.entries(PRICING).map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
       {f.pricing !== "fixed" && <label>Unit<input className="block w-full" placeholder={f.pricing === "area" ? "sq ft" : "window"} value={f.unit} onChange={(e) => change({ unit: e.target.value })} /></label>}
@@ -83,6 +84,13 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
     {ordered.length ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{ordered.map((s) => <article key={s.id} className="tile flex flex-col items-stretch text-left">
       <div className="flex items-start gap-2"><button className="min-h-0 flex-1 bg-transparent p-0 text-left text-(--ink)" onClick={() => setEditing(s)}><strong>{s.name}</strong></button><button type="button" className="ghost min-h-8 px-2" aria-label={favorites.includes(String(s.id)) ? `Remove ${s.name} from favorites` : `Add ${s.name} to favorites`} aria-pressed={favorites.includes(String(s.id))} onClick={() => toggleFavorite(s.id)}>{favorites.includes(String(s.id)) ? "★" : "☆"}</button></div>
       <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} tasks · tap to edit</span></button>
+      <button type="button" className="ghost mt-2 self-start" onClick={async () => {
+        if (!(await ask(`Delete ${s.name}?`, { kind: "warning" }))) return;
+        await run(async () => {
+          await q("DELETE FROM service_addons WHERE service_id=?", [s.id]);
+          await q("DELETE FROM services WHERE id=?", [s.id]);
+        }, "Service deleted.");
+      }}>Delete</button>
     </article>)}</div>
       : services.length ? <Empty>No services match “{search}”.</Empty> : <Empty>No services yet. Choose New service.</Empty>}
     {editing && <ServiceDrawer service={editing} run={run} onClose={() => setEditing(null)} />}

@@ -2,6 +2,7 @@ import ImportCustomers from "./ImportCustomers";
 import { useEffect, useState } from "react";
 import { Notes } from "./CRM";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { BackButton, customerName, Drawer, Empty, invoiceNumber, orderNumber, PageHead } from "./ui";
 
 type Row = Record<string, any>;
@@ -39,6 +40,15 @@ export default function Customers({ preset,
     const ok = await run(() => {
       if (!values[0])
         return Promise.reject(new Error("Enter a customer name."));
+      if (values[0].length > 150) return Promise.reject(new Error("Customer name is too long."));
+      const phone = values[2].replace(/\D/g, "");
+      if (phone && phone.length !== 10) return Promise.reject(new Error("Phone number must contain exactly 10 digits."));
+      const duplicate = customers.find((customer) =>
+        customer.id !== form!.id &&
+        ((phone && String(customer.phone ?? "").replace(/\D/g, "") === phone) ||
+         (values[3].trim() && String(customer.email ?? "").trim().toLowerCase() === values[3].trim().toLowerCase())),
+      );
+      if (duplicate) return Promise.reject(new Error("A customer with this phone or email already exists."));
       return invoke(
         "query",
         form!.id
@@ -78,6 +88,15 @@ export default function Customers({ preset,
             >
               New order
             </button>
+            <button className="ghost text-(--danger)" onClick={async () => {
+              if (!(await ask(`Delete ${c.name}? Existing orders and invoices will be preserved.`, { kind: "warning" }))) return;
+              await run(async () => {
+                await invoke("query", { sql: "UPDATE jobs SET customer_id=NULL WHERE customer_id=?", params: [c.id] });
+                await invoke("query", { sql: "UPDATE invoices SET customer_id=NULL WHERE customer_id=?", params: [c.id] });
+                await invoke("query", { sql: "DELETE FROM customers WHERE id=?", params: [c.id] });
+              }, "Customer deleted.");
+              setOpenId(null);
+            }}>Delete</button>
           </PageHead>
           <div className="card mb-3">
             {[c.company, c.phone, c.email, c.address].filter(Boolean).join(" · ") ||
@@ -165,7 +184,7 @@ export default function Customers({ preset,
                 className="block w-full"
                 required={f === "name"}
                 type={f === "email" ? "email" : f === "phone" ? "tel" : "text"}
-                maxLength={f === "phone" ? 10 : undefined}
+                maxLength={f === "phone" ? 10 : f === "name" ? 150 : f === "email" ? 254 : f === "address" ? 500 : 150}
                 value={form[f] ?? ""}
                 onChange={(e) => {
                   setDirty(true);
