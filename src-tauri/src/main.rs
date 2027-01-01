@@ -333,6 +333,24 @@ fn sheets_sync(db: State<Db>, url: String, key: String) -> R<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn safety_copy(db: State<Db>) -> R<()> {
+    save_copy(&*db.conn.lock().map_err(s)?, &db.dir.join("backups"), "before-import")
+}
+
+#[tauri::command]
+fn save_pdf(app: tauri::AppHandle, name: String, data: Vec<u8>) -> R<()> {
+    // Keep only a plain file name, so nothing can be written outside the folder.
+    let name = Path::new(&name).file_name().and_then(|n| n.to_str()).filter(|n| n.ends_with(".pdf")).ok_or("Invalid file name.")?.to_string();
+    let folder = app.path().document_dir().map_err(s)?.join("OfficeDesk");
+    fs::create_dir_all(&folder).map_err(s)?;
+    fs::write(folder.join(name), data).map_err(s)?;
+    let opener = if cfg!(target_os = "windows") { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    // The PDF is saved even if the folder cannot be opened.
+    let _ = std::process::Command::new(opener).arg(&folder).spawn();
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -347,7 +365,7 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, safety_copy, save_pdf])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }

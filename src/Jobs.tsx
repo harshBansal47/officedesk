@@ -1,3 +1,4 @@
+import SharePdf from "./SharePdf";
 import NewJob from "./NewJob";
 import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
@@ -187,6 +188,7 @@ export default function Jobs({ onGenerated, only,
         </section>}
         <div className="no-print mb-4 flex gap-2">
           <button onClick={() => setOpenId(null)}>Back</button>
+          <SharePdf kind="job" id={job.id} run={run} />
           <button onClick={() => run(() => invoke("print_page"))}>
             Print job sheet
           </button>

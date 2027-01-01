@@ -1,3 +1,4 @@
+import ImportCustomers from "./ImportCustomers";
 import { useEffect, useState } from "react";
 import { Notes } from "./CRM";
 import { invoke } from "@tauri-apps/api/core";
@@ -107,6 +108,7 @@ export default function Customers({ preset,
           <PageHead crumb="Directory / Customers" title="Customers">
             <button onClick={() => edit({})}>New customer</button>
           </PageHead>
+          <ImportCustomers customers={customers} run={run} />
           <input
             id="search"
             aria-label="Search customers"

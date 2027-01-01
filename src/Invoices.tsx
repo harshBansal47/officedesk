@@ -1,3 +1,4 @@
+import SharePdf from "./SharePdf";
 import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
@@ -163,6 +164,7 @@ export default function Invoices({ only,
           <button className="ghost" onClick={() => setMode("list")}>
             Back
           </button>
+          <SharePdf kind="invoice" id={view.id} run={run} />
           <button onClick={() => run(() => invoke("print_page"))}>
             Print or save PDF
           </button>
