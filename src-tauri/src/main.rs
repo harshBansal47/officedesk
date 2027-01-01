@@ -7,7 +7,7 @@ use tauri::{Manager, State};
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
 // Newest database version. Raise it together with each new upgrade step.
-const LATEST: i64 = 13;
+const LATEST: i64 = 14;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -181,6 +181,30 @@ END;
 PRAGMA user_version = 13;
 COMMIT;";
 
+const V14: &str = "
+BEGIN;
+DROP TRIGGER IF EXISTS job_number;
+DROP TRIGGER IF EXISTS invoice_number;
+CREATE TABLE IF NOT EXISTS document_sequences(kind TEXT NOT NULL,date_key TEXT NOT NULL,last_number INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,date_key));
+INSERT INTO document_sequences(kind,date_key,last_number)
+SELECT 'order',replace(substr(date,1,10),'-',''),COALESCE(MAX(CAST(substr(order_number,-4) AS INTEGER)),0) FROM jobs WHERE order_number<>'' GROUP BY replace(substr(date,1,10),'-','')
+ON CONFLICT(kind,date_key) DO UPDATE SET last_number=MAX(last_number,excluded.last_number);
+INSERT INTO document_sequences(kind,date_key,last_number)
+SELECT 'invoice',replace(substr(date,1,10),'-',''),COALESCE(MAX(CAST(substr(invoice_number,-4) AS INTEGER)),0) FROM invoices WHERE invoice_number<>'' GROUP BY replace(substr(date,1,10),'-','')
+ON CONFLICT(kind,date_key) DO UPDATE SET last_number=MAX(last_number,excluded.last_number);
+CREATE TRIGGER job_number AFTER INSERT ON jobs WHEN NEW.order_number='' BEGIN
+ INSERT INTO document_sequences(kind,date_key,last_number) VALUES('order',replace(substr(NEW.date,1,10),'-',''),1)
+ ON CONFLICT(kind,date_key) DO UPDATE SET last_number=last_number+1;
+ UPDATE jobs SET order_number='ORD-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT last_number FROM document_sequences WHERE kind='order' AND date_key=replace(substr(NEW.date,1,10),'-',''))) WHERE id=NEW.id;
+END;
+CREATE TRIGGER invoice_number AFTER INSERT ON invoices WHEN NEW.invoice_number='' BEGIN
+ INSERT INTO document_sequences(kind,date_key,last_number) VALUES('invoice',replace(substr(NEW.date,1,10),'-',''),1)
+ ON CONFLICT(kind,date_key) DO UPDATE SET last_number=last_number+1;
+ UPDATE invoices SET invoice_number='INV-' || replace(substr(NEW.date,1,10),'-','') || '-' || printf('%04d',(SELECT last_number FROM document_sequences WHERE kind='invoice' AND date_key=replace(substr(NEW.date,1,10),'-',''))) WHERE id=NEW.id;
+END;
+PRAGMA user_version = 14;
+COMMIT;";
+
 // Notes which rows change, so the screen reloads only those.
 const TRACK: &str = "
 CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
@@ -214,6 +238,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 10 { c.execute_batch(V11).map_err(s)?; }
     if version(c)? == 11 { c.execute_batch(V12).map_err(s)?; }
     if version(c)? == 12 { c.execute_batch(V13).map_err(s)?; }
+    if version(c)? == 13 { c.execute_batch(V14).map_err(s)?; }
     Ok(())
 }
 
@@ -567,6 +592,16 @@ mod tests {
         c.execute_batch("DELETE FROM jobs WHERE id=(SELECT MAX(id) FROM jobs); INSERT INTO jobs(customer,items,date) VALUES('C','[]','2027-01-02');").unwrap();
         let latest_order: String = c.query_row("SELECT order_number FROM jobs ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
         assert_eq!(latest_order, "ORD-20270102-0003");
+    }
+
+    #[test]
+    fn numbering_sequences_are_repaired_for_v13_data() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("PRAGMA user_version=13; DROP TABLE IF EXISTS document_sequences; DROP TRIGGER IF EXISTS job_number; DROP TRIGGER IF EXISTS invoice_number; INSERT INTO jobs(customer,items,date,order_number) VALUES('A','[]','2027-01-02','ORD-20270102-0001');").unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(version(&c).unwrap(), LATEST);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM document_sequences"), 1);
     }
 
     #[test]
