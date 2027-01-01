@@ -4,7 +4,7 @@ import NewJob from "./NewJob";
 import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, invoiceNumber, orderNumber, PageHead, useDirty } from "./ui";
+import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, invoiceNumber, orderNumber, orderStatusUpdate, PageHead, useDirty } from "./ui";
 import { invoke } from "@tauri-apps/api/core";
 
 type Row = Record<string, any>;
@@ -66,6 +66,11 @@ export default function Jobs({ onGenerated, only,
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+  const [staffFilter, setStaffFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [calendarMode, setCalendarMode] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [creating, setCreating] = useState(false);
   const [createdJobId, setCreatedJobId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,6 +128,18 @@ export default function Jobs({ onGenerated, only,
       const [row] = await q("INSERT INTO jobs(customer_id,customer,items) VALUES(?,?,?) RETURNING id", [job!.customer_id, job!.customer, JSON.stringify(lines)]);
       setOpenId(row.id);
     }, "New order created from the last one.");
+  const generateInvoice = () =>
+    once(async () => {
+      if (job!.invoice_id) throw new Error("This order already has an invoice.");
+      const sub = items.reduce((sum, item) => sum + Math.round(Number(item.qty || 0) * Number(item.price || 0)), 0);
+      const tax = Math.round((sub * (biz.tax_rate || 0)) / 100);
+      const total = sub + tax;
+      const [invoice] = await q(
+        "INSERT INTO invoices(customer_id,customer,items,tax,total,tax_name,tax_rate,currency,locale,payment_instructions,terms,show_signature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+        [job!.customer_id, job!.customer, JSON.stringify(items), tax, total, biz.tax_name || "Tax", biz.tax_rate || 0, biz.currency || "USD", biz.locale || "en-US", biz.payment_instructions || "", biz.terms || "", biz.signature_data ? 1 : 0],
+      );
+      onBilled(Number(invoice.id));
+    }, "Invoice generated.");
   const markAll = () =>
     save(items.map((item) => ({
       ...item, tasksInitialized: true,
@@ -132,15 +149,18 @@ export default function Jobs({ onGenerated, only,
   const saveJobField = (field: string, value: unknown, done = "Order details saved.") =>
     run(() => q(`UPDATE jobs SET ${field}=? WHERE id=?`, [value, job!.id]), done);
   const setJobStatus = (next: string) => {
-    const started = next === "In Progress" && !job!.actual_started_at ? new Date().toISOString() : job!.actual_started_at;
-    const completed = next === "Completed" ? (job!.completed_at || new Date().toISOString()) : next === "In Progress" ? "" : job!.completed_at;
-    return run(() => q("UPDATE jobs SET status=?,actual_started_at=?,completed_at=? WHERE id=?", [next, started, completed, job!.id]), "Order status updated.");
+    const update = orderStatusUpdate(job!, next);
+    return run(() => invoke("query", update), "Order status updated.");
   };
-  const setListedJobStatus = (listedJob: Row, next: "In Progress" | "Completed" | "Cancelled") =>
-    run(() => q(
-      "UPDATE jobs SET status=?,actual_started_at=CASE WHEN ?='In Progress' THEN COALESCE(NULLIF(actual_started_at,''),?) ELSE actual_started_at END,completed_at=CASE WHEN ?='Completed' THEN COALESCE(NULLIF(completed_at,''),?) ELSE completed_at END WHERE id=?",
-      [next, next, new Date().toISOString(), next, new Date().toISOString(), listedJob.id],
-    ), `Order ${listedJob.id} moved to ${next}.`);
+  const setListedJobStatus = (listedJob: Row, next: "In Progress" | "Completed" | "Cancelled") => {
+    if (next === "Cancelled") {
+      return ask(`Cancel order ${orderNumber(listedJob)}?`, { kind: "warning" }).then((confirmed) =>
+        confirmed ? run(() => invoke("query", orderStatusUpdate(listedJob, next)), `Order ${listedJob.id} cancelled.`) : false,
+      );
+    }
+    const update = orderStatusUpdate(listedJob, next);
+    return run(() => invoke("query", update), `Order ${listedJob.id} moved to ${next}.`);
+  };
   const uploadJobPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     setPhotoBusy(true);
@@ -188,7 +208,7 @@ export default function Jobs({ onGenerated, only,
     return run(() => q("UPDATE jobs SET customer_approved=?,customer_signed_at=? WHERE id=?", [approved ? 1 : 0, approved ? (job!.customer_signed_at || new Date().toISOString()) : "", job!.id]), "Customer approval updated.");
   };
   const remindToRebook = () => run(async () => {
-    const text = `Check in about repeat service for Order #${String(job!.id).padStart(4, "0")}`;
+    const text = `Check in about repeat service for ${orderNumber(job!)}`;
     const exists = await q("SELECT id FROM notes WHERE customer_id=? AND text=? AND done=0 AND due>=date('now','localtime') LIMIT 1", [job!.customer_id, text]);
     if (!exists.length) await q("INSERT INTO notes(customer_id,text,due) VALUES(?,?,date('now','localtime','+30 days'))", [job!.customer_id, text]);
   }, "30-day rebooking reminder added to Today.");
@@ -207,7 +227,8 @@ export default function Jobs({ onGenerated, only,
           <button onClick={() => run(() => invoke("print_page"), "Print dialog opened.")}>
             Print order details
           </button>
-          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>{invoiceBalance > 0 ? `Record payment · ${formatMoney(invoiceBalance, biz.currency || "USD", biz.locale || "en-US")}` : `View ${invoiceStatus.toLowerCase()} invoice`}</button>}
+          {job.invoice_id && <button className="ghost" onClick={() => onBilled(job.invoice_id)}>View invoice</button>}
+          {!job.invoice_id && <button className="ghost" onClick={generateInvoice}>Generate invoice</button>}
           <button className="ghost" disabled={busy} onClick={repeat}>Repeat order</button>
           {tasksInJob.some((x) => taskState(x) === "Pending") && <button className="ghost" disabled={busy} onClick={markAll}>Mark all done</button>}
           {["Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((st) => <button key={st} disabled={busy} className={`pill ${(job.status || "Created") === st ? "" : "ghost"}`}
@@ -716,10 +737,18 @@ export default function Jobs({ onGenerated, only,
   const shown = jobs.filter(
     (j) =>
       (filter === "All" || (j.status || "Created") === filter) &&
-        `${j.id} ${customerName(j.customer)}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      (!staffFilter || String(j.technician_id) === staffFilter) &&
+      (!dateFrom || String(j.scheduled_at || j.date).slice(0, 10) >= dateFrom) &&
+      (!dateTo || String(j.scheduled_at || j.date).slice(0, 10) <= dateTo) &&
+      `${orderNumber(j)} ${j.id} ${customerName(j.customer)} ${j.assigned_technician || ""}`
+        .toLowerCase().includes(search.toLowerCase()),
   );
+  const calendarDate = new Date(`${calendarMonth}-01T00:00:00`);
+  const calendarYear = calendarDate.getFullYear();
+  const calendarMonthIndex = calendarDate.getMonth();
+  const calendarStart = new Date(calendarYear, calendarMonthIndex, 1).getDay();
+  const calendarDays = new Date(calendarYear, calendarMonthIndex + 1, 0).getDate();
+  const calendarOrders = jobs.filter((job) => job.scheduled_at?.slice(0, 7) === calendarMonth);
 
   if (bulk)
     return (
@@ -748,15 +777,51 @@ export default function Jobs({ onGenerated, only,
           onDone={(jobId) => { setCreating(false); setCust(""); setOpenId(jobId); setCreatedJobId(jobId); onGenerated(jobId); }} />
       ) : (
         <>
-          <Filters
-            search={search}
-            onSearch={setSearch}
-            options={["All", "Created", "Scheduled", "In Progress", "Completed", "Cancelled"]}
-            value={filter}
-            onChange={setFilter}
-          />
+          <div className="mb-3 flex flex-wrap items-end gap-2">
+            <input aria-label="Search orders" placeholder="Search number, customer or staff" className="w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
+              {["All", "Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((status) => <option key={status}>{status}</option>)}
+            </select>
+            <select aria-label="Filter by staff" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
+              <option value="">All staff</option>
+              {technicians.map((person) => <option key={person.id} value={String(person.id)}>{person.name}</option>)}
+            </select>
+            <label className="text-xs text-(--muted)">From<input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} /></label>
+            <label className="text-xs text-(--muted)">To<input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} /></label>
+            <button type="button" className={calendarMode ? "" : "ghost"} onClick={() => setCalendarMode((current) => !current)}>{calendarMode ? "List view" : "Calendar"}</button>
+          </div>
+          {calendarMode ? (
+            <div className="card">
+              <div className="mb-3 flex items-center justify-between">
+                <button type="button" className="ghost" onClick={() => {
+                  const next = new Date(calendarYear, calendarMonthIndex - 1, 1);
+                  setCalendarMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+                }}>Previous</button>
+                <h3 className="font-semibold">{calendarDate.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h3>
+                <button type="button" className="ghost" onClick={() => {
+                  const next = new Date(calendarYear, calendarMonthIndex + 1, 1);
+                  setCalendarMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+                }}>Next</button>
+              </div>
+              <div className="grid grid-cols-7 border-l border-t border-(--line)">
+                {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day) => <div key={day} className="border-b border-r border-(--line) p-2 text-xs font-semibold text-(--muted)">{day}</div>)}
+                {Array.from({ length: calendarStart }, (_, i) => <div key={`blank-${i}`} className="min-h-24 border-b border-r border-(--line) bg-(--canvas)" />)}
+                {Array.from({ length: calendarDays }, (_, i) => {
+                  const day = i + 1;
+                  const key = `${calendarMonth}-${String(day).padStart(2, "0")}`;
+                  const dayOrders = calendarOrders.filter((job) => job.scheduled_at?.slice(0, 10) === key);
+                  return (
+                    <div key={key} className="min-h-24 border-b border-r border-(--line) p-1.5">
+                      <p className="text-xs text-(--muted)">{day}</p>
+                      {dayOrders.map((job) => <button type="button" key={job.id} className="mt-1 block min-h-0 w-full truncate rounded bg-(--brand-soft) px-1 py-1 text-left text-[10px] text-(--brand)" onClick={() => setOpenId(job.id)}>{orderNumber(job)} · {customerName(job.customer)}</button>)}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
           <table className="w-full">
-            <thead><tr><th>Job</th><th>Created</th><th>Customer</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th /></tr></thead>
+            <thead><tr><th>Order</th><th>Created</th><th>Customer</th><th>Staff</th><th>Status</th><th>Scheduled</th><th>Checklist</th><th /></tr></thead>
             <tbody>
               {pageOf(shown, page).map((j) => (
                 <tr
@@ -774,6 +839,7 @@ export default function Jobs({ onGenerated, only,
                   <td>{orderNumber(j)}</td>
                   <td>{j.date}</td>
                   <td>{customerName(j.customer)}</td>
+                  <td>{j.assigned_technician || "—"}</td>
                   <td><Badge status={j.status || "Created"} /></td>
                   <td>{j.scheduled_at ? j.scheduled_at.replace("T", " ") : "—"}</td>
                   <td>{progress(JSON.parse(j.items))}</td>
@@ -819,6 +885,7 @@ export default function Jobs({ onGenerated, only,
               ))}
             </tbody>
           </table>
+          )}
             <Pager total={shown.length} page={page} setPage={setPage} />
           {!shown.length && (
             <Empty>

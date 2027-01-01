@@ -7,7 +7,7 @@ use tauri::{Manager, State};
 struct Db { conn: Mutex<Connection>, dir: PathBuf }
 type R<T> = Result<T, String>;
 // Newest database version. Raise it together with each new upgrade step.
-const LATEST: i64 = 12;
+const LATEST: i64 = 13;
 fn s<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
 const SCHEMA: &str = "
@@ -156,6 +156,12 @@ END;
 PRAGMA user_version = 12;
 COMMIT;";
 
+const V13: &str = "
+BEGIN;
+DROP TRIGGER IF EXISTS job_receipt;
+PRAGMA user_version = 13;
+COMMIT;";
+
 // Notes which rows change, so the screen reloads only those.
 const TRACK: &str = "
 CREATE TEMP TABLE changed(tbl TEXT, id INTEGER);
@@ -188,6 +194,7 @@ fn migrate(c: &Connection) -> R<()> {
     if version(c)? == 9 { c.execute_batch(V10).map_err(s)?; }
     if version(c)? == 10 { c.execute_batch(V11).map_err(s)?; }
     if version(c)? == 11 { c.execute_batch(V12).map_err(s)?; }
+    if version(c)? == 12 { c.execute_batch(V13).map_err(s)?; }
     Ok(())
 }
 
@@ -456,6 +463,15 @@ fn default_excel_path(app: tauri::AppHandle) -> R<String> {
     Ok(folder.join("OfficeDesk.xlsx").to_string_lossy().into_owned())
 }
 
+#[tauri::command(async)]
+fn open_officedesk_folder(app: tauri::AppHandle) -> R<()> {
+    let folder = app.path().document_dir().map_err(s)?.join("OfficeDesk");
+    fs::create_dir_all(&folder).map_err(s)?;
+    let opener = if cfg!(target_os = "windows") { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(&folder).spawn().map_err(s)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -471,7 +487,7 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, default_excel_path, safety_copy, save_pdf])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, excel_sync, default_excel_path, open_officedesk_folder, safety_copy, save_pdf])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }
@@ -495,13 +511,14 @@ mod tests {
     }
 
     #[test]
-    fn a_job_creates_and_cancels_its_invoice() {
+    fn a_job_does_not_auto_create_invoice() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c).unwrap();
         c.execute_batch("UPDATE business SET tax_rate=10; INSERT INTO jobs(customer,items) VALUES('Ann','[{\"qty\":8,\"price\":500}]');").unwrap();
-        assert_eq!(count(&c, "SELECT total FROM invoices"), 4400);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM invoices"), 0);
+        c.execute_batch("INSERT INTO invoices(job_id,customer,items,tax,total) VALUES(1,'Ann','[]',0,0);").unwrap();
         c.execute_batch("UPDATE jobs SET status='Cancelled'").unwrap();
-        assert_eq!(count(&c, "SELECT COUNT(*) FROM invoices WHERE voided_at<>''"), 1);
+        assert_eq!(count(&c, "SELECT COUNT(*) FROM invoices"), 1);
     }
 
     #[test]
@@ -516,12 +533,25 @@ mod tests {
     }
 
     #[test]
+    fn document_numbers_are_generated_separately() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("INSERT INTO jobs(customer,items,date) VALUES('A','[]','2027-01-02'); INSERT INTO jobs(customer,items,date) VALUES('B','[]','2027-01-02');").unwrap();
+        c.execute_batch("INSERT INTO invoices(customer,items,tax,total,date) VALUES('A','[]',0,0,'2027-01-02'); INSERT INTO invoices(customer,items,tax,total,date) VALUES('B','[]',0,0,'2027-01-02');").unwrap();
+        let first_order: String = c.query_row("SELECT order_number FROM jobs ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
+        let first_invoice: String = c.query_row("SELECT invoice_number FROM invoices ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
+        assert!(first_order.starts_with("ORD-20270102-"));
+        assert!(first_invoice.starts_with("INV-20270102-"));
+    }
+
+    #[test]
     fn changed_rows_are_noted() {
         let c = Connection::open_in_memory().unwrap();
         migrate(&c).unwrap();
         c.execute_batch(TRACK).unwrap();
         c.execute_batch("INSERT INTO jobs(customer,items) VALUES('Ann','[]')").unwrap();
         assert!(count(&c, "SELECT COUNT(*) FROM temp.changed WHERE tbl='jobs'") > 0);
+        c.execute_batch("INSERT INTO invoices(customer,items,tax,total) VALUES('Ann','[]',0,0)").unwrap();
         assert!(count(&c, "SELECT COUNT(*) FROM temp.changed WHERE tbl='invoices'") > 0);
     }
 

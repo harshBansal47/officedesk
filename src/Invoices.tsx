@@ -36,12 +36,6 @@ const status = (v: Row) => {
   return v.paid > 0 ? "Partially paid" : "Unpaid";
 };
 
-function Payments({ id, paid }: { id: number; paid: number }) {
-  const [rows, setRows] = useState<Row[]>([]);
-  useEffect(() => { q("SELECT id,date,amount FROM payments WHERE invoice_id=? ORDER BY id", [id]).then(setRows).catch(() => setRows([])); }, [id, paid]);
-  return rows.length ? <p className="order-last w-full text-xs text-(--muted)">Payments: {rows.map((r) => `${r.date}: ${(r.amount / 100).toFixed(2)}`).join(" · ")}</p> : null;
-}
-
 export default function Invoices({ only,
   customers,
   services,
@@ -164,6 +158,10 @@ export default function Invoices({ only,
           <button onClick={() => run(() => invoke("print_page"), "Print dialog opened.")}>
             Print or save PDF
           </button>
+          {!view.voided_at && <button className="ghost text-(--danger)" onClick={async () => {
+            if (!(await ask(`Void invoice ${invoiceNumber(view)}?`, { kind: "warning" }))) return;
+            await run(() => q("UPDATE invoices SET voided_at=datetime('now','localtime') WHERE id=?", [view.id]), "Invoice voided.");
+          }}>Void invoice</button>}
         </PageHead>
         <article className="invoice-paper mx-auto min-h-[297mm] w-full max-w-[210mm] bg-white px-5 py-6 text-slate-900 shadow-sm sm:px-8 sm:py-9 print:min-h-[297mm] print:w-[210mm] print:max-w-none print:rounded-none print:px-[12mm] print:py-[11mm] print:shadow-none">
           {view.voided_at && (
@@ -319,29 +317,8 @@ export default function Invoices({ only,
               <span>Total due</span>
               <span className="tabular-nums">{money(view.total, viewCurrency, viewLocale)}</span>
             </div>
-            {Number(view.paid) > 0 && (
-              <p className="flex justify-between gap-4 text-slate-500">
-                <span>Amount paid</span>
-                <span className="tabular-nums">{money(view.paid, viewCurrency, viewLocale)}</span>
-              </p>
-            )}
-            {Number(view.total) - Number(view.paid || 0) > 0 && Number(view.paid) > 0 && (
-              <p className="flex justify-between gap-4 font-bold text-slate-800">
-                <span>Balance due</span>
-                <span className="tabular-nums">{money(Number(view.total) - Number(view.paid || 0), viewCurrency, viewLocale)}</span>
-              </p>
-            )}
           </section>
 
-          {/* Payment history */}
-          {Number(view.paid) > 0 && (
-            <section className="mb-7 break-inside-avoid border-t border-slate-200 pt-4">
-              <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-                Payment history
-              </h3>
-              <Payments id={view.id} paid={view.paid} />
-            </section>
-          )}
 
           {/* Payment instructions and terms */}
           <footer className="mt-10 grid break-inside-avoid gap-7 border-t border-slate-300 pt-5 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -484,7 +461,7 @@ export default function Invoices({ only,
     );
 
   const live = invoices.filter((v) => !v.voided_at);
-  const shown = invoices.filter((v) => `${v.id} ${v.customer}`.toLowerCase().includes(search.toLowerCase()));
+  const shown = invoices.filter((v) => `${invoiceNumber(v)} ${v.id} ${v.customer}`.toLowerCase().includes(search.toLowerCase()));
   const printable = shown.filter((v) => !v.voided_at);
   if (bulk)
     return (
@@ -496,7 +473,7 @@ export default function Invoices({ only,
     <PageHead crumb="Work / Invoices" title="Invoices">
       {printable.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({printable.length})</button>}
     </PageHead>
-    <p className="mb-3 text-(--muted)">Invoices are created automatically with each job.</p>
+    <p className="mb-3 text-(--muted)">Invoices are generated from order details when needed.</p>
     <input aria-label="Search invoices" placeholder="Search customer, phone or number" className="mb-3 w-72" value={search} onChange={(e) => setSearch(e.target.value)} />
     {shown.length ? <div className="card">{pageOf(shown, page).map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
       <span className="flex-1">{customerName(v.customer)}<small>{invoiceNumber(v)}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>

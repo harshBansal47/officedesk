@@ -1,26 +1,27 @@
 import { pageOf, Pager } from "./ui";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Badge, customerName, orderNumber } from "./ui";
+import { Badge, customerName, orderNumber, orderStatusUpdate } from "./ui";
 import { FollowUps } from "./CRM";
 
 type Row = Record<string, any>;
-type Props = { data: { customers: Row[]; services: Row[]; invoices: Row[]; jobs: Row[]; biz: Row }; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; go: (tab: "Invoices" | "Jobs" | "Customers" | "Services" | "Settings", extra?: { view?: number; open?: number }) => void };
+type Props = { data: { customers: Row[]; services: Row[]; invoices: Row[]; jobs: Row[]; technicians: Row[]; biz: Row }; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>; go: (tab: "Invoices" | "Jobs" | "Customers" | "Services" | "Settings", extra?: { view?: number; open?: number }) => void };
 
 export default function Today({ data, run, go }: Props) {
-  const { biz, jobs, invoices, customers } = data;
+  const { biz, jobs, invoices, customers, technicians } = data;
   const [stage, setStage] = useState("New");
   const [picking, setPicking] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState(0);
+  const [staffFilter, setStaffFilter] = useState("");
   const money = (v: number) => {
     try { return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v / 100); }
     catch { return (v / 100).toFixed(2); }
   };
-  const move = (j: Row, status: string) => run(() => invoke("query", {
-    sql: "UPDATE jobs SET status=?,actual_started_at=CASE WHEN ?='In Progress' THEN COALESCE(NULLIF(actual_started_at,''),?) ELSE actual_started_at END,completed_at=CASE WHEN ?='Completed' THEN COALESCE(NULLIF(completed_at,''),?) ELSE completed_at END WHERE id=?",
-    params: [status, status, new Date().toISOString(), status, new Date().toISOString(), j.id],
-  }), `Order ${j.id} moved to ${status}.`);
+  const move = (j: Row, status: string) => {
+    const update = orderStatusUpdate(j, status);
+    return run(() => invoke("query", update), `Order ${j.id} moved to ${status}.`);
+  };
   const byStatus = (st: string) => jobs.filter((j) => (j.status || "Created") === st);
   const stages = ([["New", "Created"], ["Scheduled", "Scheduled"], ["In progress", "In Progress"], ["Done", "Completed"], ["Cancelled", "Cancelled"]] as const)
     .map(([title, status]) => ({ title, status, rows: byStatus(status) }));
@@ -37,6 +38,12 @@ export default function Today({ data, run, go }: Props) {
   const latest = new Map<number, string>();
   for (const j of jobs) if (!latest.has(j.customer_id) || j.date > latest.get(j.customer_id)!) latest.set(j.customer_id, j.date);
   const winBack = customers.filter((c) => latest.has(c.id) && latest.get(c.id)! < cutoff).slice(0, 4);
+  const visibleJobs = staffFilter
+    ? jobs.filter((job) => String(job.technician_id) === staffFilter)
+    : jobs;
+  const capacity = staffFilter
+    ? visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length
+    : visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length;
 
   return <div className="mx-auto max-w-5xl">
     <section className="hero">
@@ -57,11 +64,20 @@ export default function Today({ data, run, go }: Props) {
       {overdue.length > 0 && <button className="tile border-rose-200 bg-rose-50" onClick={() => { setStage("Scheduled"); setShowAll(false); }}><strong>{overdue.length} overdue</strong><span>Scheduled before today · open order queue</span></button>}
     </section>}
     <h3 className="section-title">Your orders</h3>
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <select aria-label="Filter dashboard by staff" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
+        <option value="">All staff</option>
+        {technicians.map((person) => <option key={person.id} value={String(person.id)}>{person.name}</option>)}
+      </select>
+      <span className="text-xs text-(--muted)">
+        {capacity} active {capacity === 1 ? "order" : "orders"} scheduled or in progress
+      </span>
+    </div>
     <div className="mb-3 flex flex-wrap gap-2">
       {stages.map((s) => <button key={s.title} aria-pressed={stage === s.title} className={`pill ${stage === s.title ? "" : "ghost"}`} onClick={() => { setStage(s.title); setShowAll(false); }}>{s.title} · {s.rows.length}</button>)}
     </div>
     <section className="card">
-      {pageOf(current.rows, page).map((r) => <div key={r.id} className="border-b border-(--line)">
+      {pageOf(current.rows.filter((job) => !staffFilter || String(job.technician_id) === staffFilter), page).map((r) => <div key={r.id} className="border-b border-(--line)">
         <button className="row" aria-expanded={picking === r.id} onClick={() => setPicking(picking === r.id ? null : r.id)}>
           <span className="avatar">{customerName(r.customer).slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>{orderNumber(r)}{r.scheduled_at ? ` · ${r.scheduled_at.replace("T", " ")}` : ""}{r.assigned_technician ? ` · ${r.assigned_technician}` : ""}</small></span><Badge status={r.status || "Created"} />

@@ -125,6 +125,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
       if (!customer) {
         if (!c.name.trim()) throw new Error("Choose a customer, or enter the new customer’s name.");
         const phone = digits.length >= 3 ? c.phone.trim() : "";
+        if (phone && digits.length !== 10) throw new Error("Phone number must contain exactly 10 digits.");
         const normalizedPhone = phone.replace(/\D/g, "");
         const email = c.email.trim().toLowerCase();
         const duplicate = customers.find((existing) =>
@@ -163,7 +164,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
           </div>}
           {!chosen && query.length >= 2 && customerFocused && !matches.length && <p className="mt-1 text-xs text-(--muted)">No match yet. Add the customer details below to create a new customer.</p>}
           {c.phone.trim().length >= 3 && <div className="mt-2 flex flex-wrap gap-2">
-            {(["name", "email", "address"] as const).map((k) => <input key={k} aria-label={`New customer ${k}`} placeholder={`New customer ${k}`} className="flex-1" value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })} />)}
+            {(["name", "email", "address"] as const).map((k) => <input key={k} aria-label={`New customer ${k}`} placeholder={`New customer ${k}`} className="flex-1" maxLength={k === "name" ? 150 : k === "email" ? 254 : 500} value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })} />)}
           </div>}
         </>}
         {last && <button className="ghost mt-3 w-full justify-center" onClick={sameAsLast}>
@@ -248,10 +249,10 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
         </dl>
         <label>When (optional) <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></label>
         <div className="border-t border-(--line) pt-2 text-sm"><p className="flex justify-between"><span>Subtotal</span><span>{money(sub)}</span></p>{taxRate > 0 && <p className="mt-1 flex justify-between text-(--muted)"><span>{biz.tax_name || "Tax"} ({taxRate}%)</span><span>{money(total - sub)}</span></p>}</div>
-        <p className="text-xs text-(--muted)">An invoice is created with the order.</p>
+        <p className="text-xs text-(--muted)">Generate an invoice from the order details when needed.</p>
         <div className="summary-actions">
         <strong className="text-xl">Total {money(total)}</strong>
-        <button className="cta big" disabled={busy || !lines.length || lines.some((l) => !(l.qty > 0)) || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create order & invoice"}</button>
+        <button className="cta big" disabled={busy || !lines.length || lines.some((l) => !(l.qty > 0)) || (!chosen && !c.name.trim())} onClick={generate}>{busy ? "Creating…" : "Create order"}</button>
         </div>
       </aside>
       {newService && <ServiceDrawer service={{}} run={run} onClose={(saved) => { setNewService(false); if (saved) setPending(saved); }} />}
