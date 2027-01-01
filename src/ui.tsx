@@ -45,6 +45,10 @@ export const customerName = (snapshot: string) => {
   const first = String(snapshot ?? "").split("\n")[0] ?? "";
   return first.replace(/^Name:\s*/i, "");
 };
+export const orderNumber = (row: Record<string, any>) =>
+  row?.order_number || `ORD-${String(row?.date || "").replaceAll("-", "").slice(0, 8) || "00000000"}-${String(row?.id || 0).padStart(4, "0")}`;
+export const invoiceNumber = (row: Record<string, any>) =>
+  row?.invoice_number || `INV-${String(row?.date || "").replaceAll("-", "").slice(0, 8) || "00000000"}-${String(row?.id || 0).padStart(4, "0")}`;
 export const customerFields = (snapshot: string) => {
   const fields: Record<string, string> = {};
   let labeled = false;

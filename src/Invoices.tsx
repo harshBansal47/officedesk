@@ -4,7 +4,7 @@ import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
+import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, invoiceNumber, PageHead, useDirty } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -91,10 +91,6 @@ export default function Invoices({ only,
   const viewSubtotal = viewItems.reduce((sum, item) => sum + Math.round(item.qty * item.price), 0);
   const viewDiscount = Number(view?.discount || 0);
   const viewExtra = Number(view?.extra_charge || 0);
-  const viewTaxParts = viewItems.map((item, index) => {
-    if (index === viewItems.length - 1) return Number(view?.tax || 0) - viewItems.slice(0, index).reduce((sum, prior) => sum + Math.round(Number(view?.tax || 0) * Math.round(prior.qty * prior.price) / Math.max(1, viewSubtotal)), 0);
-    return Math.round(Number(view?.tax || 0) * Math.round(item.qty * item.price) / Math.max(1, viewSubtotal));
-  });
   const billTo = view ? customerFields(view.customer) : {};
   const sub = lines.reduce((t, l) => t + Math.round(l.qty * l.price), 0);
   const discount = Math.min(sub, Math.max(0, Math.round(Number(discountInput || 0) * 100)));
@@ -162,86 +158,227 @@ export default function Invoices({ only,
   if (view)
     return (
       <>
-        <PageHead crumb="Invoices / Detail" title={`Invoice ${view.id}`}>
+        <PageHead crumb="Invoices / Detail" title={invoiceNumber(view)}>
           <BackButton onClick={() => setMode("list")} />
           <SharePdf kind="invoice" id={view.id} run={run} />
-          <button onClick={() => run(() => invoke("print_page"))}>
+          <button onClick={() => run(() => invoke("print_page"), "Print dialog opened.")}>
             Print or save PDF
           </button>
         </PageHead>
-        <article className="invoice-paper card mx-auto w-full max-w-4xl bg-white text-slate-900">{view.voided_at && <p className="text-3xl font-bold">CANCELLED</p>}
-          <header className="mb-7 flex items-start justify-between gap-6 border-b border-slate-200 pb-5">
+        <article className="invoice-paper mx-auto min-h-[297mm] w-full max-w-[210mm] bg-white px-5 py-6 text-slate-900 shadow-sm sm:px-8 sm:py-9 print:min-h-[297mm] print:w-[210mm] print:max-w-none print:rounded-none print:px-[12mm] print:py-[11mm] print:shadow-none">
+          {view.voided_at && (
+            <div className="mb-5 border-2 border-red-700 px-4 py-2 text-center text-xl font-extrabold uppercase tracking-[0.2em] text-red-700">
+              Cancelled invoice
+            </div>
+          )}
+
+          {/* Business identity and invoice number */}
+          <header className="mb-7 flex flex-col justify-between gap-5 border-b-2 border-slate-900 pb-5 sm:flex-row">
             <div className="flex min-w-0 items-start gap-4">
-              {biz.logo_data && <img src={biz.logo_data} alt={`${biz.name || "Business"} logo`} className="max-h-20 max-w-28 shrink-0 object-contain" />}
+              {biz.logo_data && (
+                <img
+                  src={biz.logo_data}
+                  alt={`${biz.name || "Business"} logo`}
+                  className="max-h-16 max-w-24 shrink-0 object-contain"
+                />
+              )}
               <div className="min-w-0">
-                <h2 className="break-words text-2xl font-bold">{biz.name || "Your business"}</h2>
-                {[biz.address, biz.email, biz.phone, biz.website, biz.tax_id ? `Tax ID: ${biz.tax_id}` : ""].filter(Boolean).length
-                  ? <div className="mt-2 space-y-0.5 break-words text-sm text-slate-600">
-                      {biz.address && <p className="whitespace-pre-line">{biz.address}</p>}
-                      {biz.email && <p>{biz.email}</p>}
-                      {biz.phone && <p>{biz.phone}</p>}
-                      {biz.website && <p>{biz.website}</p>}
-                      {biz.tax_id && <p>Tax ID: {biz.tax_id}</p>}
-                    </div>
-                  : biz.contact && <p className="mt-2 whitespace-pre-line text-sm text-slate-600">{biz.contact}</p>}
+                <h1 className="break-words text-xl font-extrabold tracking-tight sm:text-2xl">
+                  {biz.name || "Your business"}
+                </h1>
+                <div className="mt-2 space-y-0.5 break-words whitespace-pre-line text-xs leading-5 text-slate-600">
+                  {biz.address && <p>{biz.address}</p>}
+                  {biz.email && <p>{biz.email}</p>}
+                  {biz.phone && <p>{biz.phone}</p>}
+                  {biz.website && <p>{biz.website}</p>}
+                  {biz.tax_id && <p>Tax ID: {biz.tax_id}</p>}
+                  {!biz.address && !biz.email && !biz.phone && !biz.website && !biz.tax_id && biz.contact && <p>{biz.contact}</p>}
+                </div>
               </div>
             </div>
-            <div className="shrink-0 text-right">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Invoice</p>
-              <h2 className="mt-1 text-3xl font-bold tracking-tight">#{String(view.id).padStart(4, "0")}</h2>
+
+            <div className="shrink-0 sm:min-w-48 sm:text-right">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                Invoice
+              </p>
+              <h2 className="mt-1 text-3xl font-extrabold tracking-tight">
+                {invoiceNumber(view)}
+              </h2>
+              <div className="mt-2 inline-flex rounded-full border border-slate-300 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                {status(view)}
+              </div>
             </div>
           </header>
-          <div className="mb-7 grid gap-6 border-b border-slate-200 pb-6 sm:grid-cols-2">
-            <section>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Bill to</p>
-              {billTo.name && <p className="mt-2 break-words font-semibold">{billTo.name}</p>}
-              {billTo.company && <p className="break-words">{billTo.company}</p>}
-              {billTo.address && <p className="whitespace-pre-line break-words">{billTo.address}</p>}
-              {billTo.email && <p className="break-words">{billTo.email}</p>}
-              {billTo.phone && <p>{billTo.phone}</p>}
-              {billTo.details && <p className="break-words">{billTo.details}</p>}
-            </section>
-            <section className="sm:text-right">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Invoice details</p>
-              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:ml-auto sm:max-w-xs">
-                <dt className="text-slate-500">Invoice number</dt><dd className="font-medium">#{String(view.id).padStart(4, "0")}</dd>
-                <dt className="text-slate-500">Issue date</dt><dd>{view.date}</dd>
-                {view.due_date && <><dt className="text-slate-500">Due date</dt><dd>{view.due_date}</dd></>}
-                {view.payment_terms && <><dt className="text-slate-500">Payment terms</dt><dd className="break-words">{view.payment_terms}</dd></>}
+
+          {/* Billing and invoice metadata */}
+          <section className="mb-7 grid gap-5 border-b border-slate-200 pb-6 sm:grid-cols-2">
+            <div className="min-w-0">
+              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                Bill to
+              </p>
+              {billTo.name && <p className="break-words text-base font-bold">{billTo.name}</p>}
+              {billTo.company && <p className="mt-0.5 break-words text-sm font-medium text-slate-700">{billTo.company}</p>}
+              <div className="mt-2 space-y-1 break-words whitespace-pre-line text-xs leading-5 text-slate-600">
+                {billTo.address && <p>{billTo.address}</p>}
+                {billTo.email && <p>{billTo.email}</p>}
+                {billTo.phone && <p>{billTo.phone}</p>}
+                {billTo.details && <p>{billTo.details}</p>}
+              </div>
+            </div>
+
+            <div className="min-w-0 sm:text-right">
+              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                Invoice details
+              </p>
+              <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs sm:ml-auto sm:max-w-xs sm:grid-cols-[auto_auto]">
+                <dt className="text-slate-500">Invoice number</dt>
+                <dd className="font-semibold">#{String(view.id).padStart(4, "0")}</dd>
+                <dt className="text-slate-500">Issue date</dt>
+                <dd className="font-medium">{view.date || "—"}</dd>
+                {view.due_date && <>
+                  <dt className="text-slate-500">Due date</dt>
+                  <dd className="font-medium">{view.due_date}</dd>
+                </>}
+                {view.payment_terms && <>
+                  <dt className="text-slate-500">Payment terms</dt>
+                  <dd className="break-words font-medium">{view.payment_terms}</dd>
+                </>}
               </dl>
-            </section>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="invoice-items w-full min-w-[560px] border-0">
-              <thead><tr className="border-b border-slate-300 bg-slate-50"><th className="py-3 text-slate-600">Description</th><th className="py-3 text-right text-slate-600">Qty</th><th className="py-3 text-right text-slate-600">Unit price</th><th className="py-3 text-right text-slate-600">Tax</th><th className="py-3 text-right text-slate-600">Line total</th></tr></thead>
+            </div>
+          </section>
+
+          {/* Invoice line items */}
+          <section className="mb-6">
+            <div className="mb-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                Invoice breakdown
+              </p>
+              <h3 className="mt-0.5 text-base font-bold">Services and charges</h3>
+            </div>
+            <table className="invoice-items w-full table-fixed border-collapse text-xs">
+              <colgroup>
+                <col className="w-[58%]" />
+                <col className="w-[14%]" />
+                <col className="w-[28%]" />
+              </colgroup>
+              <thead>
+                <tr className="border-y border-slate-300 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-600">
+                  <th className="px-2 py-3 text-left font-bold">Description</th>
+                  <th className="px-2 py-3 text-right font-bold">Qty</th>
+                  <th className="px-2 py-3 text-right font-bold">Amount</th>
+                </tr>
+              </thead>
               <tbody>
-                {viewItems.map((l, index) => (
-                  <tr key={l.key} className="border-b border-slate-100">
-                    <td className="py-3"><p className="font-medium">{l.name}</p>{l.description && <p className="mt-0.5 whitespace-pre-line text-xs text-slate-500">{l.description}</p>}</td>
-                    <td className="py-3 text-right tabular-nums">{l.qty}</td>
-                    <td className="py-3 text-right tabular-nums">{money(l.price, viewCurrency, viewLocale)}</td>
-                    <td className="py-3 text-right tabular-nums">{money(viewTaxParts[index] || 0, viewCurrency, viewLocale)}</td>
-                    <td className="py-3 text-right font-medium tabular-nums">{money(Math.round(l.qty * l.price), viewCurrency, viewLocale)}</td>
+                {viewItems.map((l) => (
+                  <tr key={l.key} className="break-inside-avoid border-b border-slate-200 align-top">
+                    <td className="break-words px-2 py-3">
+                      <p className="font-semibold text-slate-900">{l.name}</p>
+                      {l.description && (
+                        <p className="mt-1 whitespace-pre-line text-[10px] leading-4 text-slate-500">
+                          {l.description}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-2 py-3 text-right tabular-nums">{l.qty}</td>
+                    <td className="px-2 py-3 text-right font-semibold tabular-nums">
+                      {money(Math.round(l.qty * l.price), viewCurrency, viewLocale)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-          <section className="ml-auto mt-5 w-full max-w-sm space-y-1.5 text-sm">
-            <p className="flex justify-between gap-4"><span className="text-slate-600">Subtotal</span><span className="tabular-nums">{money(viewSubtotal, viewCurrency, viewLocale)}</span></p>
-            {viewDiscount > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">Discount</span><span className="tabular-nums">−{money(viewDiscount, viewCurrency, viewLocale)}</span></p>}
-            {Number(view.tax) > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.tax_name || "Tax"}{Number(view.tax_rate) > 0 ? ` (${Number(view.tax_rate)}%)` : ""}</span><span className="tabular-nums">{money(view.tax, viewCurrency, viewLocale)}</span></p>}
-            {viewExtra > 0 && <p className="flex justify-between gap-4"><span className="text-slate-600">{view.extra_charge_label || "Additional charges"}</span><span className="tabular-nums">{money(viewExtra, viewCurrency, viewLocale)}</span></p>}
-            <p className="flex justify-between gap-4 border-t border-slate-300 pt-2 text-lg font-bold"><span>Total</span><span className="tabular-nums">{money(view.total, viewCurrency, viewLocale)}</span></p>
           </section>
-          <footer className="mt-10 grid gap-7 border-t border-slate-200 pt-5 sm:grid-cols-[1fr_auto]">
-            <div className="space-y-3 text-sm">
-              <p className="font-medium">Thank you for your business.</p>
-              {view.payment_instructions && <p className="whitespace-pre-line"><strong>Payment instructions</strong><br />{view.payment_instructions}</p>}
-              {view.terms && <p className="whitespace-pre-line text-xs text-slate-600"><strong>Terms and conditions</strong><br />{view.terms}</p>}
+
+          {/* Totals */}
+          <section className="ml-auto mb-8 w-full max-w-sm space-y-2 text-xs">
+            <p className="flex justify-between gap-4">
+              <span className="text-slate-500">Subtotal</span>
+              <span className="font-medium tabular-nums">{money(viewSubtotal, viewCurrency, viewLocale)}</span>
+            </p>
+            {viewDiscount > 0 && (
+              <p className="flex justify-between gap-4">
+                <span className="text-slate-500">Discount</span>
+                <span className="font-medium tabular-nums">−{money(viewDiscount, viewCurrency, viewLocale)}</span>
+              </p>
+            )}
+            {Number(view.tax) > 0 && (
+              <p className="flex justify-between gap-4">
+                <span className="text-slate-500">
+                  {view.tax_name || "Tax"}{Number(view.tax_rate) > 0 ? ` (${Number(view.tax_rate)}%)` : ""}
+                </span>
+                <span className="font-medium tabular-nums">{money(view.tax, viewCurrency, viewLocale)}</span>
+              </p>
+            )}
+            {viewExtra > 0 && (
+              <p className="flex justify-between gap-4">
+                <span className="text-slate-500">{view.extra_charge_label || "Additional charges"}</span>
+                <span className="font-medium tabular-nums">{money(viewExtra, viewCurrency, viewLocale)}</span>
+              </p>
+            )}
+            <div className="mt-2 flex justify-between gap-4 border-t-2 border-slate-900 pt-3 text-base font-extrabold">
+              <span>Total due</span>
+              <span className="tabular-nums">{money(view.total, viewCurrency, viewLocale)}</span>
             </div>
-            {biz.signature_data && view.show_signature && <div className="min-w-44 self-end text-center sm:ml-8"><img src={biz.signature_data} alt="Authorized signature" className="mx-auto mb-1 max-h-20 max-w-48 object-contain" /><div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Authorized Signature</div><p className="mt-1 text-sm font-medium">{biz.owner_name || biz.name}</p></div>}
+            {Number(view.paid) > 0 && (
+              <p className="flex justify-between gap-4 text-slate-500">
+                <span>Amount paid</span>
+                <span className="tabular-nums">{money(view.paid, viewCurrency, viewLocale)}</span>
+              </p>
+            )}
+            {Number(view.total) - Number(view.paid || 0) > 0 && Number(view.paid) > 0 && (
+              <p className="flex justify-between gap-4 font-bold text-slate-800">
+                <span>Balance due</span>
+                <span className="tabular-nums">{money(Number(view.total) - Number(view.paid || 0), viewCurrency, viewLocale)}</span>
+              </p>
+            )}
+          </section>
+
+          {/* Payment history */}
+          {Number(view.paid) > 0 && (
+            <section className="mb-7 break-inside-avoid border-t border-slate-200 pt-4">
+              <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
+                Payment history
+              </h3>
+              <Payments id={view.id} paid={view.paid} />
+            </section>
+          )}
+
+          {/* Payment instructions and terms */}
+          <footer className="mt-10 grid break-inside-avoid gap-7 border-t border-slate-300 pt-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="min-w-0 space-y-3 text-xs leading-5">
+              <p className="font-bold">Thank you for your business.</p>
+              {view.payment_instructions && (
+                <p className="whitespace-pre-line break-words">
+                  <strong className="block text-[10px] uppercase tracking-wider text-slate-500">Payment instructions</strong>
+                  {view.payment_instructions}
+                </p>
+              )}
+              {view.terms && (
+                <p className="whitespace-pre-line break-words text-[10px] text-slate-500">
+                  <strong className="mb-1 block uppercase tracking-wider">Terms and conditions</strong>
+                  {view.terms}
+                </p>
+              )}
+            </div>
+
+            {biz.signature_data && view.show_signature && (
+              <div className="min-w-44 self-end text-center sm:ml-8">
+                <img
+                  src={biz.signature_data}
+                  alt="Authorized signature"
+                  className="mx-auto mb-2 max-h-16 max-w-44 object-contain"
+                />
+                <div className="border-t border-slate-400 pt-2 text-[10px] text-slate-500">
+                  Authorized signature
+                </div>
+                <p className="mt-1 text-xs font-semibold">{biz.owner_name || biz.name}</p>
+              </div>
+            )}
           </footer>
+
+          <div className="mt-8 border-t border-slate-100 pt-3 text-center text-[9px] text-slate-400">
+            {biz.name || "Your business"}{biz.website ? ` · ${biz.website}` : ""}
+          </div>
         </article>
       </>
     );
@@ -362,9 +499,9 @@ export default function Invoices({ only,
     <p className="mb-3 text-(--muted)">Invoices are created automatically with each job.</p>
     <input aria-label="Search invoices" placeholder="Search customer, phone or number" className="mb-3 w-72" value={search} onChange={(e) => setSearch(e.target.value)} />
     {shown.length ? <div className="card">{pageOf(shown, page).map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
-      <span className="flex-1">{customerName(v.customer)}<small>Invoice {v.id}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>
+      <span className="flex-1">{customerName(v.customer)}<small>{invoiceNumber(v)}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>
       <span>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</span></button>)}</div>
-      : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Create a job and its invoice appears here."}</Empty>}
+      : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Create an order and its invoice appears here."}</Empty>}
     <Pager total={shown.length} page={page} setPage={setPage} />
   </>;
 }

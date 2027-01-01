@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { invoiceNumber, orderNumber } from "./ui";
 
 type Row = Record<string, any>;
 const q = (sql: string, params: unknown[] = []) => invoke<Row[]>("query", { sql, params });
@@ -26,7 +27,7 @@ async function build(kind: "invoice" | "job", id: number) {
   line(biz.name, 18, true);
   for (const text of [biz.contact, biz.address, biz.phone, biz.email]) if (text) line(text);
   y += 14;
-  line(`${kind === "invoice" ? "Invoice" : "Job sheet"} ${doc.id}${doc.voided_at ? " (CANCELLED)" : ""}`, 15, true);
+  line(`${kind === "invoice" ? invoiceNumber(doc) : orderNumber(doc)}${doc.voided_at ? " (CANCELLED)" : ""}`, 15, true);
   line(`Date: ${doc.date}`);
   if (kind === "job") {
     line(`Status: ${doc.status || "Created"}`);
@@ -51,7 +52,7 @@ async function build(kind: "invoice" | "job", id: number) {
     for (const text of [doc.work_performed, doc.observations, doc.recommendations]) if (text) line(text);
   }
   const name = String(doc.customer).split("\n")[0].replace(/^Name:\s*/, "").replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40);
-  return { name: `${kind === "invoice" ? "Invoice" : "Job"}-${doc.id}-${name}.pdf`, data: Array.from(new Uint8Array(pdf.output("arraybuffer"))) };
+  return { name: `${kind === "invoice" ? invoiceNumber(doc) : orderNumber(doc)}-${name}.pdf`, data: Array.from(new Uint8Array(pdf.output("arraybuffer"))) };
 }
 
 export default function SharePdf({ kind, id, run }: { kind: "invoice" | "job"; id: number; run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean> }) {

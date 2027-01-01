@@ -2,7 +2,7 @@ import ImportCustomers from "./ImportCustomers";
 import { useEffect, useState } from "react";
 import { Notes } from "./CRM";
 import { invoke } from "@tauri-apps/api/core";
-import { BackButton, customerName, Drawer, Empty, PageHead } from "./ui";
+import { BackButton, customerName, Drawer, Empty, invoiceNumber, orderNumber, PageHead } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -76,7 +76,7 @@ export default function Customers({ preset,
               className="ghost"
               onClick={() => start("Jobs", String(c.id))}
             >
-              New job
+              New order
             </button>
           </PageHead>
           <div className="card mb-3">
@@ -87,12 +87,12 @@ export default function Customers({ preset,
             <h3 className="font-semibold">History</h3>
             {related(invoices).filter((v) => !v.voided_at).map((v) => (
               <p key={`i${v.id}`}>
-                Invoice {v.id}, {v.date}: ${(v.total / 100).toFixed(2)}
+                  {invoiceNumber(v)}, {v.date}: ${(v.total / 100).toFixed(2)}
               </p>
             ))}
             {related(jobs).map((j) => (
               <p key={`j${j.id}`}>
-                Job {j.id}, {j.date}: {j.status === "Completed" ? "Done" : j.status || "New"}
+                {orderNumber(j)}, {j.date}: {j.status === "Completed" ? "Done" : j.status || "New"}
               </p>
             ))}
             {!related(invoices).length && !related(jobs).length && (
@@ -131,7 +131,7 @@ export default function Customers({ preset,
                     <td>{x.phone}</td>
                     <td>{x.email}</td>
                     <td>{x.address}</td>
-                    <td><button className="ghost" onClick={() => start("Jobs", String(x.id))}>New job</button></td>
+                    <td><button className="ghost" onClick={() => start("Jobs", String(x.id))}>New order</button></td>
                   </tr>
                 ))}
               </tbody>
