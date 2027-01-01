@@ -213,7 +213,7 @@ export default function NewJob({ customers, services, jobs, biz, taxRate, initia
               }} />
             </div>
           </details>
-          {l.addons.map((a: Row, n: number) => <div key={`${a.name}-${n}`} className="mt-2 rounded border border-(--line) p-2">
+          {l.addons.map((a: Row, n: number) => <div key={n} className="mt-2 rounded border border-(--line) p-2">
             {a.custom ? <label className="block text-sm">One-off charge<input aria-label={`One-off charge name for ${l.name}`} className="mt-1 w-full" value={a.name} onChange={(event) => edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, name: event.target.value } : x) })} /></label>
               : <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.on} onChange={() => edit(i, { addons: l.addons.map((x: Row, j: number) => j === n ? { ...x, on: !x.on } : x) })} />Add-on: {a.name} · {money(a.price)} each</label>}
             {a.on && <div className="mt-2 flex flex-wrap items-center gap-2 pl-5">

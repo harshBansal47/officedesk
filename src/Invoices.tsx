@@ -4,7 +4,7 @@ import BulkPrint from "./BulkPrint";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
+import { BackButton, Badge, customerFields, customerName, customerSnapshot, CustomerPicker, Empty, Filters, PageHead, useDirty } from "./ui";
 
 type Row = Record<string, any>;
 type Props = {
@@ -63,7 +63,7 @@ export default function Invoices({ only,
   const [dueDate, setDueDate] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("");
   const [discountInput, setDiscountInput] = useState("0");
-  const [extraInput, setExtraInput] = useState("0");
+  const [extraInput, setExtraInput] = useState("");
   const [extraLabel, setExtraLabel] = useState("");
   const [includeSignature, setIncludeSignature] = useState(false);
   useEffect(() => {
@@ -150,7 +150,7 @@ export default function Invoices({ only,
       setDueDate("");
       setPaymentTerms("");
       setDiscountInput("0");
-      setExtraInput("0");
+      setExtraInput("");
       setExtraLabel("");
       setIncludeSignature(Boolean(biz.signature_data));
       setSearch("");
@@ -163,9 +163,7 @@ export default function Invoices({ only,
     return (
       <>
         <PageHead crumb="Invoices / Detail" title={`Invoice ${view.id}`}>
-          <button className="ghost" onClick={() => setMode("list")}>
-            Back
-          </button>
+          <BackButton onClick={() => setMode("list")} />
           <SharePdf kind="invoice" id={view.id} run={run} />
           <button onClick={() => run(() => invoke("print_page"))}>
             Print or save PDF
@@ -252,9 +250,7 @@ export default function Invoices({ only,
     return (
       <>
         <PageHead crumb="Invoices / New" title="New invoice">
-          <button className="ghost" onClick={() => setMode("list")}>
-            Back (keeps draft)
-          </button>
+          <BackButton onClick={() => setMode("list")} label="Back (keeps draft)" />
           <button className="ghost" onClick={discard}>
             Discard
           </button>
@@ -335,8 +331,8 @@ export default function Invoices({ only,
           ))}
           <div className="mt-5 grid gap-3 border-t border-(--line) pt-4 sm:grid-cols-2">
             <label>Discount amount<input type="number" min="0" max={sub / 100} step="0.01" className="ml-2 w-32" value={discountInput} onChange={(e) => setDiscountInput(e.target.value)} /></label>
-            <label>Additional charge<input type="number" min="0" step="0.01" className="ml-2 w-32" value={extraInput} onChange={(e) => setExtraInput(e.target.value)} /></label>
-            {extraCharge > 0 && <label className="sm:col-start-2">Charge description<input className="ml-2" value={extraLabel} onChange={(e) => setExtraLabel(e.target.value)} placeholder="e.g. Materials" /></label>}
+            <label>Additional charge<input type="number" min="0" step="0.01" className="ml-2 w-32" value={extraInput} onChange={(e) => setExtraInput(e.target.value)} onBlur={(e) => { if (!e.target.value) setExtraInput(""); }} /></label>
+            <label className="sm:col-start-2">Charge description<input className="ml-2" maxLength={100} value={extraLabel} onChange={(e) => setExtraLabel(e.target.value)} placeholder="e.g. Materials" /></label>
           </div>
           <div className="ml-auto mt-5 w-full max-w-sm space-y-1.5 text-right text-sm">
             <p className="flex justify-between"><span>Subtotal</span><span>{money(sub, biz.currency || "USD", biz.locale || "en-US")}</span></p>
