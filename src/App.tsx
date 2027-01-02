@@ -14,6 +14,7 @@ import Technicians from "./Technicians";
 import Expenses from "./Expenses";
 import { dirtyKeys, PageHead, useDirty } from "./ui";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { LICENSE_REQUIRED, LicenseActivationScreen, useLicense } from "./license";
 
 type Row = Record<string, any>;
 const readBusinessImage = (file: File) => new Promise<string>((resolve, reject) => {
@@ -40,6 +41,7 @@ const CURRENCIES = [
 const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Staff", "Expenses", "Settings"] as const;
 
 export default function App() {
+  const { license, key: licenseKey, setKey: setLicenseKey, name: licenseName, setName: setLicenseName, busy: licenseBusy, msg: licenseMsg, activate } = useLicense();
   const [tab, setTab] = useState<(typeof TABS)[number]>("Today");
   const [data, setData] = useState({
     customers: [] as Row[],
@@ -179,8 +181,8 @@ export default function App() {
     }
   }, [load, refreshing]);
   useEffect(() => {
-    run(async () => {}).then(() => setLoading(false));
-  }, []);
+    if (license?.active) run(async () => {}).then(() => setLoading(false));
+  }, [license?.active]);
   useEffect(() => {
     if (!msg || failed) return;
     const t = setTimeout(() => setMsg(""), 4000);
@@ -254,6 +256,24 @@ export default function App() {
     cache.current = null;
     }, "Backup restored.");
 
+  if (!license) {
+    return <div className="p-8 text-(--muted)">Loading…</div>;
+  }
+
+  if (LICENSE_REQUIRED && !license.active) {
+    return (
+      <LicenseActivationScreen
+        name={licenseName}
+        setName={setLicenseName}
+        licenseKey={licenseKey}
+        setLicenseKey={setLicenseKey}
+        busy={licenseBusy}
+        msg={licenseMsg}
+        onActivate={activate}
+      />
+    );
+  }
+
   const found = data.customers.filter((c) =>
     `${c.name} ${c.phone} ${c.email}`
       .toLowerCase()
@@ -318,6 +338,7 @@ export default function App() {
       </nav>
       <main className="min-w-0 flex-1 overflow-auto p-5 print:overflow-visible">
         <TopBar data={data} go={go} onRefresh={() => void refreshData()} refreshing={refreshing} />
+        {LICENSE_REQUIRED && license.name && <p className="no-print mb-2 text-xs text-(--muted)">Licensed to: {license.name}</p>}
         {loadError && (
           <div role="alert" className="no-print card mb-4 border-l-4 border-l-(--danger)">
             <p className="font-semibold">Could not load the latest data.</p>

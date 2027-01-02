@@ -700,6 +700,74 @@ fn open_receipt(db: State<Db>, relative_path: String) -> R<()> {
     Ok(())
 }
 
+fn license_path(app: &tauri::AppHandle) -> R<PathBuf> {
+    let dir = app.path().app_data_dir().map_err(s)?;
+    fs::create_dir_all(&dir).map_err(s)?;
+    Ok(dir.join("license.json"))
+}
+
+#[tauri::command]
+fn license_status(app: tauri::AppHandle) -> R<Value> {
+    let path = license_path(&app)?;
+    if !path.exists() {
+        return Ok(serde_json::json!({ "active": false }));
+    }
+    let text = fs::read_to_string(&path).map_err(s)?;
+    let mut v: Value = serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({}));
+    if !v.get("key").and_then(|k| k.as_str()).is_some_and(|k| !k.trim().is_empty()) {
+        return Ok(serde_json::json!({ "active": false }));
+    }
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("active".into(), Value::Bool(true));
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+fn activate_license(app: tauri::AppHandle, key: String, name: String) -> R<Value> {
+    let key = key.trim().to_string();
+    let name = name.trim().to_string();
+    if key.len() < 8 {
+        return Err("Enter a valid license key.".into());
+    }
+    if name.is_empty() {
+        return Err("Enter the licensed business or person name.".into());
+    }
+    let payload = serde_json::json!({
+        "active": true,
+        "key": key,
+        "name": name,
+        "activated_at": chrono_like_now(),
+    });
+    let path = license_path(&app)?;
+    fs::write(&path, serde_json::to_string_pretty(&payload).map_err(s)?).map_err(s)?;
+    Ok(payload)
+}
+
+fn chrono_like_now() -> String {
+    // Avoid adding a time crate dependency; use a simple UTC-ish local timestamp from system time.
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    // Format as ISO-like UTC without external deps.
+    let days = (secs / 86400) as i64;
+    let time_of_day = secs % 86400;
+    let h = time_of_day / 3600;
+    let m = (time_of_day % 3600) / 60;
+    let s = time_of_day % 60;
+    // Civil date from days since 1970-01-01 (algorithm from Howard Hinnant)
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if mo <= 2 { 1 } else { 0 };
+    format!("{year:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -715,7 +783,7 @@ fn main() {
             app.manage(Db { conn: Mutex::new(conn), dir });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, export_expenses_csv, excel_sync, default_excel_path, open_officedesk_folder, save_receipt, open_receipt, safety_copy, save_pdf])
+        .invoke_handler(tauri::generate_handler![query, backup, restore, print_page, sheets_sync, export_csv, export_expenses_csv, excel_sync, default_excel_path, open_officedesk_folder, save_receipt, open_receipt, safety_copy, save_pdf, license_status, activate_license])
         .run(tauri::generate_context!())
         .expect("OfficeDesk could not start");
 }
