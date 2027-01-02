@@ -30,7 +30,7 @@ export const Badge = ({ status }: { status: string }) => (
   <span
     className={`rounded-full px-2 py-0.5 text-xs font-semibold ${["Paid", "Billed", "Completed"].includes(status) ? "bg-emerald-100 text-emerald-900" : ["Partial", "Partially paid", "In Progress"].includes(status) ? "bg-amber-100 text-amber-900" : ["Overdue", "Cancelled"].includes(status) ? "bg-rose-100 text-rose-900" : status === "Scheduled" ? "bg-sky-100 text-sky-900" : "bg-slate-200 text-slate-800"}`}
   >
-    {status}
+    {status === "Created" ? "New" : status}
   </span>
 );
 export const Empty = ({ children }: { children: ReactNode }) => (
@@ -273,3 +273,6 @@ export function Pager({ total, page, setPage }: { total: number; page: number; s
     <button type="button" className="ghost" disabled={p + 1 >= pages} onClick={() => setPage(p + 1)}>Next</button>
   </div>;
 }
+
+/** Shows a stored YYYY-MM-DD date (with optional time) the US way. Stored values are unchanged. */
+export const usDate = (value: unknown) => String(value ?? "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$2/$3/$1").replace("T", " ");

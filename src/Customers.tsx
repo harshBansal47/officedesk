@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import ImportCustomers from "./ImportCustomers";
 import { useEffect, useState } from "react";
 import { Notes } from "./CRM";
@@ -106,7 +107,7 @@ export default function Customers({ preset,
             <h3 className="font-semibold">History</h3>
             {related(invoices).filter((v) => !v.voided_at).map((v) => (
               <p key={`i${v.id}`}>
-                  {invoiceNumber(v)}, {v.date}: ${(v.total / 100).toFixed(2)}
+                  {invoiceNumber(v)}, {usDate(v.date)}: ${(v.total / 100).toFixed(2)}
               </p>
             ))}
             {related(jobs).map((j) => (
@@ -125,7 +126,10 @@ export default function Customers({ preset,
           <PageHead crumb="Directory / Customers" title="Customers">
             <button onClick={() => edit({})}>New customer</button>
           </PageHead>
-          <ImportCustomers customers={customers} run={run} />
+          <details className="mb-3">
+            <summary className="cursor-pointer text-(--muted)">Import customers from CSV</summary>
+            <ImportCustomers customers={customers} run={run} />
+          </details>
           <input
             id="search"
             aria-label="Search customers"
@@ -195,14 +199,14 @@ export default function Customers({ preset,
                 className="block w-full"
                 required={f === "name"}
                 type={f === "email" ? "email" : f === "phone" ? "tel" : "text"}
-                maxLength={f === "phone" ? 10 : f === "name" ? 150 : f === "email" ? 254 : f === "address" ? 500 : 150}
+                maxLength={f === "phone" ? 20 : f === "name" ? 150 : f === "email" ? 254 : f === "address" ? 500 : 150}
                 value={form[f] ?? ""}
                 onChange={(e) => {
                   setDirty(true);
                   setForm({
                     ...form,
                     [f]: f === "phone"
-                      ? e.target.value.replace(/\D/g, "").slice(0, 10)
+                      ? e.target.value.replace(/\D/g, "").replace(/^1(?=\d{10})/, "").slice(0, 10)
                       : e.target.value,
                   });
                 }}

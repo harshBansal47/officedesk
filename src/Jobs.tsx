@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import { pageOf, Pager } from "./ui";
 import SharePdf from "./SharePdf";
 import NewJob from "./NewJob";
@@ -304,7 +305,7 @@ export default function Jobs({ onGenerated, only,
                   </select>
                   <span className="hidden text-xs font-semibold print:inline">{job.status || "Created"}</span>
                 </div>
-                <p className="mt-2 text-xs text-slate-500">Created {job.date || "—"}</p>
+                <p className="mt-2 text-xs text-slate-500">Created {usDate(job.date) || "—"}</p>
               </div>
             </div>
           </header>
@@ -397,7 +398,7 @@ export default function Jobs({ onGenerated, only,
                 </dd>
                 {job.scheduled_at && <>
                   <dt className="hidden text-slate-500 print:block">Scheduled</dt>
-                  <dd className="hidden font-medium print:block">{job.scheduled_at.replace("T", " ")}</dd>
+                  <dd className="hidden font-medium print:block">{usDate(job.scheduled_at)}</dd>
                 </>}
                 {job.actual_started_at && <>
                   <dt className="text-slate-500">Started</dt>
@@ -808,16 +809,16 @@ export default function Jobs({ onGenerated, only,
     <>
       <PageHead crumb="Work / Orders" title={creating ? "New order" : "Orders"}>
         {shown.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({shown.length})</button>}
-        <button
-          className={creating ? "ghost" : ""}
-          onClick={() => setCreating(!creating)}
-        >
-          {creating
-            ? "Cancel"
-            : picked.length
-              ? "Resume draft"
-              : "New order"}
-        </button>
+        {(creating || picked.length > 0) && <button
+            className={creating ? "ghost" : ""}
+            onClick={() => setCreating(!creating)}
+          >
+            {creating
+              ? "Cancel"
+              : picked.length
+                ? "Resume draft"
+                : "New order"}
+          </button>}
       </PageHead>
       {creating ? (
         <NewJob key={cust} initial={cust} customers={customers} services={services} jobs={jobs} biz={biz} taxRate={taxRate} run={run}
@@ -884,11 +885,11 @@ export default function Jobs({ onGenerated, only,
                   tabIndex={0}
                 >
                   <td>{orderNumber(j)}</td>
-                  <td>{j.date}</td>
+                  <td>{usDate(j.date)}</td>
                   <td>{customerName(j.customer)}</td>
                   <td>{j.assigned_technician || "—"}</td>
                   <td><Badge status={j.status || "Created"} /></td>
-                  <td>{j.scheduled_at ? j.scheduled_at.replace("T", " ") : "—"}</td>
+                  <td>{j.scheduled_at ? usDate(j.scheduled_at) : "—"}</td>
                   <td>{progress(JSON.parse(j.items))}</td>
                   <td>
                     <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}>
@@ -900,7 +901,7 @@ export default function Jobs({ onGenerated, only,
                           aria-label={`Start order ${j.id}`}
                           onClick={() => void setListedJobStatus(j, "In Progress")}
                         >
-                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M8 5l11 7-11 7z" /></svg>
+                          Start
                         </button>
                       )}
                       {j.status === "In Progress" && (
@@ -911,7 +912,7 @@ export default function Jobs({ onGenerated, only,
                           aria-label={`Complete order ${j.id}`}
                           onClick={() => void setListedJobStatus(j, "Completed")}
                         >
-                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6L9 17l-5-5" /></svg>
+                          Done
                         </button>
                       )}
                       {j.status !== "Cancelled" && j.status !== "Completed" && (
@@ -922,7 +923,7 @@ export default function Jobs({ onGenerated, only,
                           aria-label={`Cancel order ${j.id}`}
                           onClick={() => void setListedJobStatus(j, "Cancelled")}
                         >
-                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                          Cancel
                         </button>
                       )}
                       <button onClick={() => setOpenId(j.id)}>Open</button>
@@ -938,7 +939,7 @@ export default function Jobs({ onGenerated, only,
             <Empty>
               {jobs.length
                 ? "No orders match this search."
-                : "No orders yet. Choose New order to create an order with a starter checklist."}
+                : "No orders yet. Choose + New order at the top to create one."}
             </Empty>
           )}
         </>

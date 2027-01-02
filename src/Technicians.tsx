@@ -86,7 +86,7 @@ export default function Technicians({ technicians, jobs, run }: Props) {
       <h3 className="mb-3 font-semibold">{selected.id ? "Edit staff member" : "New staff member"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Name *<input autoFocus maxLength={150} className="mt-1 block w-full" value={name} onChange={(event) => { setName(event.target.value); setDirty(true); }} /></label>
-        <label className="text-sm">Phone <input type="tel" maxLength={10} className="mt-1 block w-full" value={phone} onChange={(event) => { setPhone(event.target.value.replace(/\D/g, "").slice(0, 10)); setDirty(true); }} /></label>
+        <label className="text-sm">Phone <input type="tel" maxLength={20} className="mt-1 block w-full" value={phone} onChange={(event) => { setPhone(event.target.value.replace(/\D/g, "").replace(/^1(?=\d{10})/, "").slice(0, 10)); setDirty(true); }} /></label>
         <label className="text-sm sm:col-span-2">Email <input type="email" maxLength={254} className="mt-1 block w-full" value={email} onChange={(event) => { setEmail(event.target.value); setDirty(true); }} /></label>
       </div>
       <div className="mt-4 border-t border-(--line) pt-3">

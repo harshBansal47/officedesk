@@ -436,7 +436,7 @@ export default function App() {
               <textarea name="address" rows={3} maxLength={500} className="block w-full" defaultValue={data.biz.address} />
             </label>
             <label>
-              Legacy contact details
+              Other contact details (optional)
               <textarea
                 name="contact"
                 rows={3}

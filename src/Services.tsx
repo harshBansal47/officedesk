@@ -94,7 +94,7 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
       }}
     >
       <div className="flex items-start gap-2"><button className="min-h-0 flex-1 bg-transparent p-0 text-left text-(--ink)" onClick={() => setEditing(s)}><strong>{s.name}</strong></button><button type="button" className="ghost min-h-8 px-2" aria-label={favorites.includes(String(s.id)) ? `Remove ${s.name} from favorites` : `Add ${s.name} to favorites`} aria-pressed={favorites.includes(String(s.id))} onClick={(event) => { event.stopPropagation(); toggleFavorite(s.id); }}>{favorites.includes(String(s.id)) ? "★" : "☆"}</button></div>
-      <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} tasks · tap to edit</span></button>
+      <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} {parseTasks(s.checklist).length === 1 ? "task" : "tasks"} · tap to edit</span></button>
       <button type="button" className="ghost mt-2 self-start" onClick={async (event) => {
         event.stopPropagation();
         if (!(await ask(`Delete ${s.name}?`, { kind: "warning" }))) return;

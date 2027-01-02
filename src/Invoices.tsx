@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import { pageOf, Pager } from "./ui";
 import SharePdf from "./SharePdf";
 import BulkPrint from "./BulkPrint";
@@ -232,7 +233,7 @@ export default function Invoices({ only,
                 <dt className="text-slate-500">Invoice number</dt>
                 <dd className="font-semibold">#{String(view.id).padStart(4, "0")}</dd>
                 <dt className="text-slate-500">Issue date</dt>
-                <dd className="font-medium">{view.date || "—"}</dd>
+                <dd className="font-medium">{usDate(view.date) || "—"}</dd>
                 {view.due_date && <>
                   <dt className="text-slate-500">Due date</dt>
                   <dd className="font-medium">{view.due_date}</dd>
@@ -473,12 +474,12 @@ export default function Invoices({ only,
     <PageHead crumb="Work / Invoices" title="Invoices">
       {printable.length > 0 && <button className="ghost" onClick={() => setBulk(true)}>Print all ({printable.length})</button>}
     </PageHead>
-    <p className="mb-3 text-(--muted)">Invoices are generated from order details when needed.</p>
+    <p className="mb-3 text-(--muted)">To make an invoice, open an order and choose Generate invoice.</p>
     <input aria-label="Search invoices" placeholder="Search customer, phone or number" className="mb-3 w-72" value={search} onChange={(e) => setSearch(e.target.value)} />
     {shown.length ? <div className="card">{pageOf(shown, page).map((v) => <button key={v.id} className="row" onClick={() => setMode(v.id)}>
-      <span className="flex-1">{customerName(v.customer)}<small>{invoiceNumber(v)}, {v.date}{v.voided_at ? ", cancelled" : ""}</small></span>
+      <span className="flex-1">{customerName(v.customer)}<small>{invoiceNumber(v)}, {usDate(v.date)}{v.voided_at ? ", cancelled" : ""}</small></span>
       <span>{money(v.total, v.currency || biz.currency || "USD", v.locale || biz.locale || "en-US")}</span></button>)}</div>
-      : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Create an order and its invoice appears here."}</Empty>}
+      : <Empty>{invoices.length ? "No invoices match." : "No invoices yet. Open an order and choose Generate invoice."}</Empty>}
     <Pager total={shown.length} page={page} setPage={setPage} />
   </>;
 }

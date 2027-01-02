@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import { pageOf, Pager } from "./ui";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -41,9 +42,7 @@ export default function Today({ data, run, go }: Props) {
   const visibleJobs = staffFilter
     ? jobs.filter((job) => String(job.technician_id) === staffFilter)
     : jobs;
-  const capacity = staffFilter
-    ? visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length
-    : visibleJobs.filter((job) => ["Created", "Scheduled", "In Progress"].includes(job.status || "Created")).length;
+  const capacity = visibleJobs.filter((job) => ["Scheduled", "In Progress"].includes(job.status)).length;
   const monthPrefix = todayKey.slice(0, 7);
   const paymentsThisMonth = (payments || []).filter((payment) => String(payment.date || "").startsWith(monthPrefix)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const expensesThisMonth = (expenses || []).filter((expense) => String(expense.expense_date || "").startsWith(monthPrefix)).reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
@@ -51,8 +50,7 @@ export default function Today({ data, run, go }: Props) {
 
   return <div className="mx-auto max-w-5xl">
     <section className="hero">
-      <div><h2>{biz.name || "Welcome"}</h2><p>{stages[0].rows.length + stages[1].rows.length + stages[2].rows.length} open orders</p></div>
-      <button className="cta big" onClick={() => go("Jobs")}>Create an order</button>
+      <div><h2>{biz.name || "Welcome"}</h2><p>{stages[0].rows.length + stages[1].rows.length + stages[2].rows.length} open {stages[0].rows.length + stages[1].rows.length + stages[2].rows.length === 1 ? "order" : "orders"}</p></div>
     </section>
     <div className="my-4 grid grid-cols-3 gap-3">
       {([["Customers", "Customers", customers.length], ["Services", "Services", data.services.length], ["Invoices", "Invoices", invoices.length]] as const).map(([label, tab, value]) =>
@@ -61,7 +59,7 @@ export default function Today({ data, run, go }: Props) {
     <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <button className="tile" onClick={() => go("Invoices")}><strong>{money(paymentsThisMonth)}</strong><span>Payments received this month</span></button>
       <button className="tile" onClick={() => go("Expenses")}><strong>{money(expensesThisMonth)}</strong><span>Expenses this month</span></button>
-      <button className="tile" onClick={() => go("Expenses")}><strong>{money(paymentsThisMonth - expensesThisMonth)}</strong><span>Estimated cash movement</span></button>
+      <button className="tile" onClick={() => go("Expenses")}><strong>{money(paymentsThisMonth - expensesThisMonth)}</strong><span>Received minus expenses</span></button>
       <button className="tile" onClick={() => go("Invoices")}><strong>{money(outstanding)}</strong><span>Outstanding invoices</span></button>
     </section>
     <section className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -90,7 +88,7 @@ export default function Today({ data, run, go }: Props) {
       {pageOf(current.rows.filter((job) => !staffFilter || String(job.technician_id) === staffFilter), page).map((r) => <div key={r.id} className="border-b border-(--line)">
         <button className="row" aria-expanded={picking === r.id} onClick={() => setPicking(picking === r.id ? null : r.id)}>
           <span className="avatar">{customerName(r.customer).slice(0, 1).toUpperCase()}</span>
-          <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>{orderNumber(r)}{r.scheduled_at ? ` · ${r.scheduled_at.replace("T", " ")}` : ""}{r.assigned_technician ? ` · ${r.assigned_technician}` : ""}</small></span><Badge status={r.status || "Created"} />
+          <span className="min-w-0 flex-1 truncate">{customerName(r.customer)}<small>{orderNumber(r)}{r.scheduled_at ? ` · ${usDate(r.scheduled_at)}` : ""}{r.assigned_technician ? ` · ${r.assigned_technician}` : ""}</small></span><Badge status={r.status || "Created"} />
         </button>
         {picking === r.id && <div className="flex flex-wrap gap-2 py-2">
           {r.status !== "In Progress" && r.status !== "Completed" && r.status !== "Cancelled" && <button className="pill" onClick={() => { setPicking(null); move(r, "In Progress"); }}>Start order</button>}

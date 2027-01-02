@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { invoiceNumber, orderNumber } from "./ui";
@@ -28,10 +29,10 @@ async function build(kind: "invoice" | "job", id: number) {
   for (const text of [biz.contact, biz.address, biz.phone, biz.email]) if (text) line(text);
   y += 14;
   line(`${kind === "invoice" ? invoiceNumber(doc) : orderNumber(doc)}${doc.voided_at ? " (CANCELLED)" : ""}`, 15, true);
-  line(`Date: ${doc.date}`);
+  line(`Date: ${usDate(doc.date)}`);
   if (kind === "job") {
     line(`Status: ${doc.status || "Created"}`);
-    if (doc.scheduled_at) line(`Scheduled: ${doc.scheduled_at.replace("T", " ")}`);
+    if (doc.scheduled_at) line(`Scheduled: ${usDate(doc.scheduled_at)}`);
     if (doc.assigned_technician) line(`Staff: ${doc.assigned_technician}`);
   }
   y += 8;

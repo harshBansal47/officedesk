@@ -272,7 +272,7 @@ export default function Expenses({ expenses, categories, jobs, invoices, payment
               <h3 className="mb-3 font-semibold">Monthly expense trend</h3>
               <div className="flex h-40 items-end gap-2">
                 {monthlyTotals.map((item) => <div key={item.key} className="flex flex-1 flex-col items-center justify-end gap-1">
-                  <div className="w-full rounded-t bg-(--brand)" style={{ height: `${Math.max(4, (item.total / maxTrend) * 120)}px` }} title={money(item.total, currency, locale)} />
+                  <div className="w-full rounded-t bg-(--brand)" style={{ height: `${item.total > 0 ? Math.max(4, (item.total / maxTrend) * 120) : 0}px` }} title={money(item.total, currency, locale)} />
                   <span className="text-[10px] text-(--muted)">{item.label}</span>
                 </div>)}
               </div>
