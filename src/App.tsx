@@ -34,6 +34,9 @@ const cents = (v: unknown) => {
     throw new Error("Enter an amount of 0 or more.");
   return Math.round(n * 100);
 };
+const CURRENCIES = [
+  ["AED","AED - UAE Dirham"],["ARS","ARS - Argentine Peso"],["AUD","AUD - Australian Dollar"],["BDT","BDT - Bangladeshi Taka"],["BGN","BGN - Bulgarian Lev"],["BHD","BHD - Bahraini Dinar"],["BND","BND - Brunei Dollar"],["BRL","BRL - Brazilian Real"],["CAD","CAD - Canadian Dollar"],["CHF","CHF - Swiss Franc"],["CLP","CLP - Chilean Peso"],["CNY","CNY - Chinese Yuan"],["COP","COP - Colombian Peso"],["CZK","CZK - Czech Koruna"],["DKK","DKK - Danish Krone"],["EGP","EGP - Egyptian Pound"],["EUR","EUR - Euro"],["GBP","GBP - British Pound"],["GEL","GEL - Georgian Lari"],["GHS","GHS - Ghanaian Cedi"],["HKD","HKD - Hong Kong Dollar"],["HUF","HUF - Hungarian Forint"],["IDR","IDR - Indonesian Rupiah"],["ILS","ILS - Israeli Shekel"],["INR","INR - Indian Rupee"],["IQD","IQD - Iraqi Dinar"],["ISK","ISK - Icelandic Krona"],["JPY","JPY - Japanese Yen"],["JOD","JOD - Jordanian Dinar"],["KES","KES - Kenyan Shilling"],["KRW","KRW - South Korean Won"],["KWD","KWD - Kuwaiti Dinar"],["LKR","LKR - Sri Lankan Rupee"],["MAD","MAD - Moroccan Dirham"],["MXN","MXN - Mexican Peso"],["MYR","MYR - Malaysian Ringgit"],["NGN","NGN - Nigerian Naira"],["NOK","NOK - Norwegian Krone"],["NPR","NPR - Nepalese Rupee"],["NZD","NZD - New Zealand Dollar"],["OMR","OMR - Omani Rial"],["PHP","PHP - Philippine Peso"],["PKR","PKR - Pakistani Rupee"],["PLN","PLN - Polish Zloty"],["QAR","QAR - Qatari Riyal"],["RON","RON - Romanian Leu"],["RUB","RUB - Russian Ruble"],["SAR","SAR - Saudi Riyal"],["SEK","SEK - Swedish Krona"],["SGD","SGD - Singapore Dollar"],["THB","THB - Thai Baht"],["TRY","TRY - Turkish Lira"],["TWD","TWD - New Taiwan Dollar"],["UAH","UAH - Ukrainian Hryvnia"],["USD","USD - US Dollar"],["VND","VND - Vietnamese Dong"],["ZAR","ZAR - South African Rand"],
+] as const;
 const TABS = ["Today", "Invoices", "Jobs", "Customers", "Services", "Staff", "Expenses", "Settings"] as const;
 
 export default function App() {
@@ -369,12 +372,13 @@ export default function App() {
             customers={data.customers}
             invoices={data.invoices}
             jobs={data.jobs}
+            biz={data.biz}
             run={run}
             start={start}
           />
         </div>
         <div hidden={tab !== "Services"}>
-          <Services services={data.services} run={run} />
+          <Services services={data.services} biz={data.biz} run={run} />
         </div>
 
         <div hidden={tab !== "Staff"}>
@@ -482,7 +486,15 @@ export default function App() {
               />
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label>Currency (ISO code)<input name="currency" className="block w-full" defaultValue={data.biz.currency || "USD"} pattern="[A-Za-z]{3}" maxLength={3} title="Use a 3-letter currency code, such as USD, EUR, or INR." /></label>
+              <label>
+                Currency (ISO code)
+                <select name="currency" required className="block w-full" defaultValue={data.biz.currency || "USD"}>
+                  {!CURRENCIES.some(([code]) => code === (data.biz.currency || "USD")) && (
+                    <option value={data.biz.currency || "USD"}>{data.biz.currency || "USD"} - Other ISO currency</option>
+                  )}
+                  {CURRENCIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select>
+              </label>
               <label>Locale<input name="locale" maxLength={35} className="block w-full" defaultValue={data.biz.locale || "en-US"} placeholder="en-US" /></label>
             </div>
             <h3 className="mt-2 font-semibold">Invoice footer</h3>

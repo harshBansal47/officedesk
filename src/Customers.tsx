@@ -12,6 +12,7 @@ type Props = {
   customers: Row[];
   invoices: Row[];
   jobs: Row[];
+  biz: Row;
   run: (fn: () => Promise<unknown>, done?: string) => Promise<boolean>;
   start: (tab: "Invoices" | "Jobs", cust: string) => void;
 };
@@ -21,6 +22,7 @@ export default function Customers({ preset,
   customers,
   invoices,
   jobs,
+  biz,
   run,
   start,
 }: Props) {
@@ -107,7 +109,7 @@ export default function Customers({ preset,
             <h3 className="font-semibold">History</h3>
             {related(invoices).filter((v) => !v.voided_at).map((v) => (
               <p key={`i${v.id}`}>
-                  {invoiceNumber(v)}, {usDate(v.date)}: ${(v.total / 100).toFixed(2)}
+                  {invoiceNumber(v)}, {usDate(v.date)}: {new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(v.total / 100)}
               </p>
             ))}
             {related(jobs).map((j) => (

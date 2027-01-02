@@ -63,7 +63,7 @@ export function ServiceDrawer({ service, run, onClose }: { service: Row; run: Ru
   );
 }
 
-export default function Services({ services, run }: { services: Row[]; run: Run }) {
+export default function Services({ services, biz, run }: { services: Row[]; biz: Row; run: Run }) {
   const [editing, setEditing] = useState<Row | null>(null);
   const [search, setSearch] = useState("");
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -78,6 +78,13 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
   };
   const shown = services.filter((service) => `${service.name} ${service.description || ""}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ordered = [...shown].sort((a, b) => Number(favorites.includes(String(b.id))) - Number(favorites.includes(String(a.id))) || a.name.localeCompare(b.name));
+  const formatPrice = (cents: number) => {
+    try {
+      return new Intl.NumberFormat(biz.locale || "en-US", { style: "currency", currency: biz.currency || "USD" }).format(cents / 100);
+    } catch {
+      return (cents / 100).toFixed(2);
+    }
+  };
   return <>
     <PageHead crumb="Directory / Services" title="Services"><button onClick={() => setEditing({})}>New service</button></PageHead>
     {services.length > 0 && <input aria-label="Search services" className="mb-3 w-full max-w-md" placeholder="Find a service…" value={search} onChange={(event) => setSearch(event.target.value)} />}
@@ -94,7 +101,7 @@ export default function Services({ services, run }: { services: Row[]; run: Run 
       }}
     >
       <div className="flex items-start gap-2"><button className="min-h-0 flex-1 bg-transparent p-0 text-left text-(--ink)" onClick={() => setEditing(s)}><strong>{s.name}</strong></button><button type="button" className="ghost min-h-8 px-2" aria-label={favorites.includes(String(s.id)) ? `Remove ${s.name} from favorites` : `Add ${s.name} to favorites`} aria-pressed={favorites.includes(String(s.id))} onClick={(event) => { event.stopPropagation(); toggleFavorite(s.id); }}>{favorites.includes(String(s.id)) ? "★" : "☆"}</button></div>
-      <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>${(s.price / 100).toFixed(2)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} {parseTasks(s.checklist).length === 1 ? "task" : "tasks"} · tap to edit</span></button>
+      <button className="mt-2 min-h-0 bg-transparent p-0 text-left font-normal text-(--muted)" onClick={() => setEditing(s)}><span>{formatPrice(s.price)}{s.unit ? ` per ${s.unit}` : ""}</span><span className="block">{parseTasks(s.checklist).length} {parseTasks(s.checklist).length === 1 ? "task" : "tasks"} · tap to edit</span></button>
       <button type="button" className="ghost mt-2 self-start" onClick={async (event) => {
         event.stopPropagation();
         if (!(await ask(`Delete ${s.name}?`, { kind: "warning" }))) return;
