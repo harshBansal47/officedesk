@@ -112,7 +112,7 @@ export default function Customers({ preset,
             ))}
             {related(jobs).map((j) => (
               <p key={`j${j.id}`}>
-                {orderNumber(j)}, {j.date}: {j.status === "Completed" ? "Done" : j.status || "New"}
+                {orderNumber(j)}, {usDate(j.date)}: {j.status === "Completed" ? "Done" : !j.status || j.status === "Created" ? "New" : j.status}
               </p>
             ))}
             {!related(invoices).length && !related(jobs).length && (

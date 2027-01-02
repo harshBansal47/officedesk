@@ -1,3 +1,4 @@
+import { usDate } from "./ui";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
@@ -288,7 +289,7 @@ export default function Expenses({ expenses, categories, jobs, invoices, payment
           <div className="card mt-4">
             <h3 className="mb-2 font-semibold">Recent expenses</h3>
             {monthExpenses.length ? monthExpenses.slice(0, 8).map((expense) => <button type="button" key={expense.id} className="row" onClick={() => setEditingExpense(expense)}>
-              <span className="flex-1">{expense.title}<small>{expense.category_name || "Uncategorized"} · {expense.expense_date}{expense.vendor ? ` · ${expense.vendor}` : ""}</small></span>
+              <span className="flex-1">{expense.title}<small>{expense.category_name || "Uncategorized"} · {usDate(expense.expense_date)}{expense.vendor ? ` · ${expense.vendor}` : ""}</small></span>
               <strong>{money(expense.amount, currency, locale)}</strong>
             </button>) : <p className="text-sm text-(--muted)">No expenses recorded yet.</p>}
           </div>
@@ -317,7 +318,7 @@ export default function Expenses({ expenses, categories, jobs, invoices, payment
             <button type="button" className="ghost" onClick={exportExpenses}>Export CSV</button>
           </div>
           {filtered.length ? <div className="card">{pageOf(filtered, page).map((expense) => <button type="button" key={expense.id} className="row" onClick={() => setEditingExpense(expense)}>
-            <span className="flex-1">{expense.title}<small>{expense.category_name || "Uncategorized"} · {expense.expense_date}{expense.vendor ? ` · ${expense.vendor}` : ""}{expense.job_id ? ` · Order ${expense.job_id}` : ""}</small></span>
+            <span className="flex-1">{expense.title}<small>{expense.category_name || "Uncategorized"} · {usDate(expense.expense_date)}{expense.vendor ? ` · ${expense.vendor}` : ""}{expense.job_id ? ` · Order ${expense.job_id}` : ""}</small></span>
             <strong>{money(expense.amount, currency, locale)}</strong>
           </button>)}</div> : <Empty>No expenses match these filters.</Empty>}
           <Pager total={filtered.length} page={page} setPage={setPage} />

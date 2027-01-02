@@ -300,10 +300,10 @@ export default function Jobs({ onGenerated, only,
                     onChange={(e) => setJobStatus(e.target.value)}
                   >
                     {["Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((status) => (
-                      <option key={status}>{status}</option>
+                      <option key={status} value={status}>{status === "Created" ? "New" : status}</option>
                     ))}
                   </select>
-                  <span className="hidden text-xs font-semibold print:inline">{job.status || "Created"}</span>
+                  <span className="hidden text-xs font-semibold print:inline">{!job.status || job.status === "Created" ? "New" : job.status}</span>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">Created {usDate(job.date) || "—"}</p>
               </div>
@@ -666,7 +666,7 @@ export default function Jobs({ onGenerated, only,
           <section className="work-order-print-hidden mb-6 rounded-xl bg-slate-50 p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">Completion summary</h3>
-              <span className="text-xs font-semibold">{job.status || "Created"}</span>
+              <span className="text-xs font-semibold">{!job.status || job.status === "Created" ? "New" : job.status}</span>
             </div>
             <div className="grid gap-x-5 gap-y-2 text-xs sm:grid-cols-2">
               <p>Checklist: <strong>{completedTasks} completed / {tasksInJob.length} total</strong></p>
@@ -828,7 +828,7 @@ export default function Jobs({ onGenerated, only,
           <div className="mb-3 flex flex-wrap items-end gap-2">
             <input aria-label="Search orders" placeholder="Search number, customer or staff" className="w-64" value={search} onChange={(e) => setSearch(e.target.value)} />
             <select aria-label="Filter by status" value={filter} onChange={(e) => setFilter(e.target.value)}>
-              {["All", "Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((status) => <option key={status}>{status}</option>)}
+              {["All", "Created", "Scheduled", "In Progress", "Completed", "Cancelled"].map((status) => <option key={status} value={status}>{status === "Created" ? "New" : status}</option>)}
             </select>
             <select aria-label="Filter by staff" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
               <option value="">All staff</option>

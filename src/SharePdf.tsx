@@ -31,7 +31,7 @@ async function build(kind: "invoice" | "job", id: number) {
   line(`${kind === "invoice" ? invoiceNumber(doc) : orderNumber(doc)}${doc.voided_at ? " (CANCELLED)" : ""}`, 15, true);
   line(`Date: ${usDate(doc.date)}`);
   if (kind === "job") {
-    line(`Status: ${doc.status || "Created"}`);
+    line(`Status: ${!doc.status || doc.status === "Created" ? "New" : doc.status}`);
     if (doc.scheduled_at) line(`Scheduled: ${usDate(doc.scheduled_at)}`);
     if (doc.assigned_technician) line(`Staff: ${doc.assigned_technician}`);
   }
